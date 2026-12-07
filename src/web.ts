@@ -2,9 +2,14 @@ import {
   launchBonus, leagues, liveries, nextSeason, parsePilot, pointsFor,
   racesPerSeason, recordFinish, recordReaction, seasonSummary,
 } from './career.js';
-import { loadGame, newWeekend, saveGame } from './game-save.js';
+import { loadGame, newWeekend, saveGame, saveKey } from './game-save.js';
 import { createRace, resolve, standings, step } from './race.js';
-import type { Action, Tyre } from './race.js';
+import type { Action, Race, Tyre } from './race.js';
+import {
+  answerMedia, corneringWindow, engineerDiscountAt, mediaChoices, payoutTotal, preparationOffer,
+  prepare, rewardRace, sponsorFanTarget,
+} from './team.js';
+import type { MediaChoice, Preparation } from './team.js';
 
 const tyreInfo = {
   soft: { name: 'Yumuşak', color: '#ff6e68', help: 'Kuru pistte en hızlı lastik. Çabuk aşınır.' },
@@ -32,9 +37,8 @@ const storage = {
   getItem: (key: string) => localStorage.getItem(key),
   setItem: (key: string, value: string) => localStorage.setItem(key, value),
 };
-const game = loadGame(storage);
-let { weekend, career, pilot, guideSeen } = game;
-let overlay: 'profile' | 'guide' | 'training' | null = null;
+let { weekend, career, team, pilot, guideSeen } = loadGame(storage);
+let overlay: 'profile' | 'guide' | 'training' | 'team' | null = null;
 let returnToGuide = false;
 const trainingAttempts = 3;
 let trainingResults: Array<number | null> = [];
@@ -45,9 +49,10 @@ let frame: number | undefined;
 let minigame = false;
 let pitTyre: Tyre | null = null;
 let report = '';
+const money = new Intl.NumberFormat('tr-TR');
 
 function persist() {
-  saveGame(storage, { weekend, career, pilot, guideSeen });
+  saveGame(storage, { weekend, career, team, pilot, guideSeen });
 }
 
 function updateHeader() {
@@ -82,7 +87,7 @@ function updateTelemetry() {
   element('wear').innerHTML = `${Math.round(player?.wear ?? 100)}<span>%</span>`;
   element('gap').textContent = ahead && player ? `+${(player.time - ahead.time).toFixed(1)} sn` : '—';
   const timing = element('timing-title').closest('section')!;
-  timing.hidden = !race;
+  timing.hidden = !race || weekend.stage === 'media';
   element('timing-mode').textContent = race?.phase === 'finished' ? 'FİNİŞ' : race?.phase === 'start' ? 'BAŞLANGIÇ' : 'YARIŞ';
   const start = Math.max(0, Math.min(index - 1, order.length - 3));
   const visible = race?.phase === 'finished' ? order : order.slice(start, start + 3);
@@ -250,6 +255,61 @@ function training() {
   });
 }
 
+function credits(value: number) {
+  return `${money.format(value)} ₺`;
+}
+
+function teamHome() {
+  const recovery = preparationOffer(team, 'recovery');
+  const cornering = preparationOffer(team, 'cornering');
+  const item = (kind: Preparation, title: string, description: string) => {
+    const offer = kind === 'recovery' ? recovery : cornering;
+    const available = !offer.complete && team.balance >= offer.cost;
+    const completeLabel = kind === 'recovery' ? 'Tam kondisyon' : 'En üst seviye';
+    const label = offer.complete ? completeLabel : available ? credits(offer.cost) : `${credits(offer.cost)} · Yetersiz`;
+    return `<div class="preparation">
+      <div><h3>${title}</h3><p>${description}</p></div>
+      <button id="${kind}" type="button" class="secondary" aria-label="${title}, ${label}" ${available ? '' : 'disabled'}>${label}</button>
+    </div>`;
+  };
+  panel('TAKIM', 'Takım ve bütçe', 'Yarışlardan kazandığın oyun parasını bir sonraki yarışa hazırlanmak için kullan.',
+    `<dl class="career-stats team-stats">
+      <div><dt>BÜTÇE</dt><dd id="team-balance">${credits(team.balance)}</dd></div>
+      <div><dt>MÜHENDİS GÜVENİ</dt><dd>${team.trust}<small> / 100</small></dd></div>
+      <div><dt>TARAFTAR DESTEĞİ</dt><dd>${team.fans}<small> / 100</small></dd></div>
+    </dl>
+    <div class="team-preparation">
+      ${item('recovery', 'Fizyoterapi', `Kondisyon %${team.fitness}. Seans kondisyonu en fazla 20 puan artırır.`)}
+      ${item('cornering', 'Viraj çalışması', `Seviye ${team.cornering}/3. Virajda yeşil bölgeyi genişletir.`)}
+    </div>
+    <details class="race-guide"><summary>İlişkiler ne işe yarıyor?</summary>
+      <ul><li>Mühendis güveni ${engineerDiscountAt} olunca fizyoterapi 300 ₺ yerine 240 ₺ olur.</li>
+      <li>Taraftar desteği ${sponsorFanTarget} veya üzerindeyse ilk 10’da bitirince sponsor primi alırsın.</li></ul>
+    </details>
+    ${button(weekend.stage === 'garage' ? 'Garaja dön' : 'Kariyere dön')}`);
+  onClick('primary', closeOverlay);
+  for (const kind of ['recovery', 'cornering'] as const) {
+    onClick(kind, () => {
+      const updated = prepare(team, kind);
+      if (updated === team) return;
+      const spent = team.balance - updated.balance;
+      team = updated;
+      persist();
+      draw();
+      const action = element<HTMLButtonElement>(kind);
+      if (action.disabled) focusControl();
+      else action.focus({ preventScroll: true });
+      announce(kind === 'recovery' ? `Kondisyon %${team.fitness}. ${credits(spent)} harcandı.` :
+        `Viraj çalışması seviye ${team.cornering}. ${credits(spent)} harcandı.`);
+    });
+  }
+}
+
+function openTeam() {
+  overlay = 'team';
+  draw(true);
+}
+
 function careerHome() {
   const league = leagues[career.league]!;
   const summary = seasonSummary(career);
@@ -264,12 +324,15 @@ function careerHome() {
       <div><dt>PUAN</dt><dd>${summary.points}</dd></div>
       <div><dt>HEDEF</dt><dd>${summary.hits}<small> / 2</small></dd></div>
     </dl>
+    <div class="career-resources"><span>Bütçe <strong>${credits(team.balance)}</strong></span>
+    <span>Kondisyon <strong>%${team.fitness}</strong></span></div>
     ${career.results.length ? `<ul class="drill-results season-results" aria-label="Sezon yarış sonuçları">
       ${career.results.map((rank, index) =>
         `<li><span>${index + 1}. yarış</span><strong>P${rank} · ${pointsFor(rank)} puan</strong></li>`).join('')}</ul>` : ''}
     ${button(summary.complete ? 'Yeni sezona geç' : 'Garaja git')}
     <div class="action-row career-actions">
       ${button('Antrenman', 'training', 'secondary')}
+      ${button('Takım', 'team', 'secondary')}
       ${button('Pilotum', 'profile', 'secondary')}
       ${button('Rehber', 'guide', 'secondary')}
     </div>`);
@@ -280,6 +343,7 @@ function careerHome() {
     draw(true);
   });
   onClick('training', openTraining);
+  onClick('team', openTeam);
   onClick('profile', () => {
     overlay = 'profile';
     draw(true);
@@ -290,16 +354,68 @@ function careerHome() {
   });
 }
 
+function renderFinish(race: Race) {
+  const rank = standings(race).findIndex(driver => driver.id === 0) + 1;
+  const { target } = seasonSummary(career);
+  const payout = weekend.payout;
+  const description = weekend.counted ? `${pointsFor(rank)} puan · ${rank <= target ?
+    'Takım hedefine ulaştın.' : `Takım hedefi ilk ${target}.`}` : '60 tur tamamlandı.';
+  const prize = payout ? `<dl class="payout">
+    <div><dt>Yarış ödülü</dt><dd>${credits(payout.prize)}</dd></div>
+    ${payout.teamBonus ? `<div><dt>Takım hedefi primi</dt><dd>${credits(payout.teamBonus)}</dd></div>` : ''}
+    ${payout.sponsor ? `<div><dt>Sponsor primi</dt><dd>${credits(payout.sponsor)}</dd></div>` : ''}
+    <div><dt>Bütçeye eklenen</dt><dd id="payout-total">${credits(payoutTotal(payout))}</dd></div>
+    </dl>` : '';
+  const mediaDone = payout?.media ? `<p>Basın görüşmesi tamamlandı. Mühendis güveni ${team.trust}/100, taraftar desteği ${team.fans}/100.</p>` : '';
+  const needsInterview = !!payout && payout.media === null;
+  panel('FİNİŞ', `Yarışı ${rank}. bitirdin`, description,
+    prize + mediaDone + button(needsInterview ? 'Basın görüşmesine geç' : 'Kariyere dön'));
+  onClick('primary', () => {
+    if (needsInterview) weekend.stage = 'media';
+    else {
+      weekend = newWeekend('career', weekend.tyre);
+      report = '';
+    }
+    persist();
+    draw(true);
+  });
+}
+
+function interview() {
+  const payout = weekend.payout;
+  if (!payout || payout.media !== null) return;
+  const signed = (value: number) => value > 0 ? `+${value}` : String(value);
+  panel('BASIN', 'Yarışı nasıl değerlendirirsin?', 'Cevabın mühendisle ilişkini ve taraftar desteğini etkiler.',
+    `<div class="media-choices">${Object.entries(mediaChoices).map(([choice, effect]) =>
+      `<button class="secondary" type="button" id="media-${choice}">
+      <strong>${effect.label}</strong><small>Mühendis ${signed(effect.trust)} · Taraftar ${signed(effect.fans)}</small>
+      </button>`).join('')}</div>`);
+  for (const choice of Object.keys(mediaChoices) as MediaChoice[]) {
+    onClick(`media-${choice}`, () => {
+      const updated = answerMedia(team, payout, choice);
+      team = updated.team;
+      weekend.payout = updated.payout;
+      weekend.stage = 'race';
+      persist();
+      draw(true);
+      announce('Basın yanıtı kaydedildi.');
+    });
+  }
+}
+
 function renderControl() {
   const race = weekend.race;
   if (!pilot || overlay === 'profile') return profileForm();
   if (overlay === 'training') return training();
   if (!guideSeen || overlay === 'guide') return guide();
+  if (overlay === 'team') return teamHome();
   if (weekend.stage === 'career') return careerHome();
+  if (weekend.stage === 'media') return interview();
   if (weekend.stage === 'garage') {
-    panel('GARAJ', 'Yarışa hazırlan', 'Zemin kuru. Sıralama turuna çıkmadan önce lastiğini seç.',
+    panel('GARAJ', 'Yarışa hazırlan', `Zemin kuru. Kondisyonun %${team.fitness}. Sıralama turundan önce lastiğini seç.`,
       tyreButtons(weekend.tyre) + button('Sıralamaya geç <span class="arrow" aria-hidden="true">→</span>') +
-      button('Kariyere dön', 'back', 'secondary back'));
+      `<div class="action-row career-actions">${button('Kariyere dön', 'back', 'secondary')}
+      ${button('Takım hazırlığı', 'team', 'secondary')}</div>`);
     onTyres(tyre => {
       weekend.tyre = tyre;
       persist();
@@ -314,6 +430,7 @@ function renderControl() {
       persist();
       draw(true);
     });
+    onClick('team', openTeam);
     return;
   }
 
@@ -331,17 +448,7 @@ function renderControl() {
 
   if (!race) return;
   if (race.phase === 'finished') {
-    const rank = standings(race).findIndex(driver => driver.id === 0) + 1;
-    const { target } = seasonSummary(career);
-    const result = weekend.counted ? `${pointsFor(rank)} puan · ${rank <= target ?
-      'Takım hedefine ulaştın.' : `Takım hedefi ilk ${target}.`}` : '60 tur tamamlandı.';
-    panel('FİNİŞ', `Yarışı ${rank}. bitirdin`, result, button('Kariyere dön'));
-    onClick('primary', () => {
-      weekend = newWeekend('career', weekend.tyre);
-      report = '';
-      persist();
-      draw(true);
-    });
+    renderFinish(race);
   } else if (race.pending === 'start') {
     panel('KALKIŞ', 'Kalkışa hazır ol', 'Beş kırmızı ışık söndüğünde dokun. Erken kalkış 5 saniye ceza getirir.',
       button('Kalkış ışıklarını başlat'));
@@ -385,7 +492,10 @@ function scheduleLap() {
     weekend.race = updated;
     if (updated.phase === 'finished' && !weekend.counted && !seasonSummary(career).complete) {
       const rank = standings(updated).findIndex(driver => driver.id === 0) + 1;
+      const result = rewardRace(team, career.league, rank, updated.drivers[0]!.condition);
       career = recordFinish(career, rank);
+      team = result.team;
+      weekend.payout = result.payout;
       weekend.counted = true;
     }
     persist();
@@ -487,7 +597,7 @@ function qualifying() {
     stopMinigame();
     const mean = scores.reduce((sum, score) => sum + score, 0) / targets.length;
     const grid = 20 - Math.round(19 * mean);
-    weekend.race = createRace(weekend.seed, grid, weekend.tyre);
+    weekend.race = createRace(weekend.seed, grid, weekend.tyre, 50, team.fitness);
     weekend.stage = 'race';
     persist();
     announce(`Sıralama tamamlandı. Yarışa ${grid}. başlayacaksın.`);
@@ -562,9 +672,10 @@ function startLights(practice: boolean) {
 }
 
 function apex() {
-  holdChallenge('apex', 1700, 1120, 230, 'Viraja basılı gir', 'İbre yeşil bölgedeyken bırak.',
+  const { targetWidth, tolerance } = corneringWindow(team);
+  holdChallenge('apex', 1700, 1120, targetWidth, 'Viraja basılı gir', 'İbre yeşil bölgedeyken bırak.',
     elapsed => {
-      const score = accuracy(elapsed, 1120, 550);
+      const score = accuracy(elapsed, 1120, tolerance);
       finishMinigame({ score }, score < 0.35 ? 'Virajda lastiklerin kilitlendi ve aşındı.' :
         'Virajı tamamladın.');
     });
@@ -684,6 +795,18 @@ document.addEventListener('visibilitychange', () => {
   window.clearTimeout(lapTimer);
   stopMinigame();
   if (wasMinigame || weekend.race?.phase === 'racing') draw();
+});
+
+window.addEventListener('storage', event => {
+  if (event.key !== saveKey) return;
+  paused = true;
+  window.clearTimeout(lapTimer);
+  stopMinigame();
+  overlay = null;
+  pitTyre = null;
+  report = '';
+  ({ weekend, career, team, pilot, guideSeen } = loadGame(storage));
+  draw();
 });
 
 draw();

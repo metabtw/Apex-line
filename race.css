@@ -402,3 +402,45 @@ h2 { font-size: 1.1rem; line-height: 1.15; letter-spacing: -.03em; }
   font-size: .8rem;
 }
 .drill-results strong { color: var(--mint); font-family: ui-monospace, monospace; }
+
+.career-resources {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 8px;
+  padding: 2px 0 9px;
+  font-size: .79rem;
+  color: var(--muted);
+}
+.career-resources strong { color: #f4f3ef; margin-left: 3px; }
+.team-stats div { min-width: 0; }
+.team-stats dt { height: 2.3em; font-size: .6rem; }
+.team-stats dd { font-size: .98rem; overflow-wrap: anywhere; }
+.team-preparation { margin-bottom: 8px; }
+.preparation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(92px, 30%);
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+.preparation h3 { font-size: .9rem; margin: 0; }
+.preparation p { margin: 3px 0 0; font-size: .78rem; }
+.preparation button { font-size: .77rem; }
+.preparation button:disabled { color: var(--muted); background: #1b1f28; }
+.payout { margin: 0 0 9px; font-size: .8rem; }
+.payout div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.payout dd { margin: 0; font: 800 .8rem/1.3 ui-monospace, monospace; }
+.payout div:last-child { color: var(--mint); }
+.media-choices { display: grid; gap: 6px; }
+.media-choices button { text-align: left; display: grid; gap: 4px; padding-block: 8px; }
+.media-choices small { font-size: .7rem; color: var(--muted); font-weight: 500; }

@@ -8,6 +8,7 @@ const files = new Map([
   ['/race.js', ['race.js', 'text/javascript; charset=utf-8']],
   ['/career.js', ['career.js', 'text/javascript; charset=utf-8']],
   ['/game-save.js', ['game-save.js', 'text/javascript; charset=utf-8']],
+  ['/team.js', ['team.js', 'text/javascript; charset=utf-8']],
   ['/assets/kizil-vadi.webp', ['assets/kizil-vadi.webp', 'image/webp']],
 ]);
 
