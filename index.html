@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101218">
+  <title>Apex Line — Kızıl Vadi GP</title>
+  <link rel="stylesheet" href="./race.css">
+  <script type="module" src="./web.js"></script>
+</head>
+<body>
+  <main class="app">
+    <header class="masthead">
+      <div class="wordmark" aria-label="Apex Line"><i aria-hidden="true"></i> APEX<span>LINE</span></div>
+      <div class="series">YARIŞ HAFTA SONU</div>
+    </header>
+    <section class="circuit" aria-labelledby="circuit-title">
+      <div class="circuit-heading">
+        <span class="eyebrow">01 <span class="slash">/</span> PİST</span>
+        <h1 id="circuit-title">KIZIL VADİ <span>GP</span></h1>
+      </div>
+      <span class="weather" id="weather">Kuru pist</span>
+      <div class="race-progress">
+        <div><span>TUR</span> <strong id="lap">00</strong><span> / 60</span></div>
+        <progress id="progress" aria-label="Tamamlanan turlar" max="60" value="0"></progress>
+      </div>
+    </section>
+    <section class="telemetry" aria-label="Yarış telemetrisi">
+      <div><span>POZİSYON</span><strong id="position">—</strong></div>
+      <div><span>LASTİK ÖMRÜ</span><strong id="wear">100<span>%</span></strong></div>
+      <div><span>ÖNDEKİ FARK</span><strong id="gap">—</strong></div>
+    </section>
+    <section class="control" id="control" aria-label="Yarış kontrolü"></section>
+    <section class="timing" aria-labelledby="timing-title" hidden>
+      <div class="timing-heading">
+        <h2 id="timing-title">Zaman tablosu</h2>
+        <span id="timing-mode">CANLI</span>
+      </div>
+      <ol id="order"></ol>
+    </section>
+    <p class="sr-only" id="announcement" aria-live="polite"></p>
+  </main>
+</body>
+</html>
