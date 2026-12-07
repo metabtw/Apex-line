@@ -196,6 +196,7 @@ h2 { font-size: 1.1rem; line-height: 1.15; letter-spacing: -.03em; }
 .lights { display: flex; justify-content: center; gap: 9px; padding: 8px 0 13px; }
 .lights i { width: 22px; height: 22px; border: 1px solid #656877; border-radius: 50%; background: #101218; }
 .lights i.on { border-color: #ffaaa6; background: var(--accent); box-shadow: 0 0 12px #ff504b75; }
+.control .go { color: var(--mint); font-weight: 800; }
 .meter {
   position: relative;
   height: 22px;
@@ -273,3 +274,131 @@ h2 { font-size: 1.1rem; line-height: 1.15; letter-spacing: -.03em; }
 @media (prefers-reduced-motion: reduce) {
   .apex-ring { display: none; }
 }
+
+.circuit.compact { min-height: clamp(150px, 24dvh, 210px); }
+.telemetry[hidden] + .control { margin-top: 9px; }
+.pilot-tag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  max-width: calc(100% - 24px);
+  margin: 10px 12px;
+  padding: 3px 8px 3px 3px;
+  border: 1px solid #55515a;
+  border-radius: 5px;
+  background: #101218eb;
+  font-size: .8rem;
+  font-weight: 750;
+}
+.pilot-tag b {
+  padding: 4px 5px;
+  color: #101218;
+  background: var(--pilot-color, var(--accent));
+  border-radius: 3px;
+  font: 800 .78rem/1 ui-monospace, monospace;
+}
+.pilot-tag span, .race-driver { overflow-wrap: anywhere; }
+.pilot-tag + .race-progress { padding-top: 0; }
+.scene::after { background: var(--pilot-color, var(--accent)); }
+.control .tyre-tip { margin-top: 0; min-height: 1.4em; }
+.pilot-form label { color: #e6e8ec; font-size: .77rem; font-weight: 700; }
+.form-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pilot-form input[type="text"], .pilot-form input[type="number"] {
+  min-height: 48px;
+  color: #f4f3ef;
+  background: #14161d;
+  border: 1px solid #515764;
+  border-radius: 6px;
+  font: 500 1rem/1.2 system-ui, sans-serif;
+  padding: 8px;
+}
+.form-pair input { display: block; width: 100%; margin-top: 4px; }
+.number-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0;
+}
+.number-field input { width: 76px; }
+.pilot-form input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.liveries {
+  margin: 0 0 9px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.liveries legend { color: #e6e8ec; font-size: .77rem; font-weight: 700; margin-bottom: 5px; padding: 0; }
+.liveries label { position: relative; cursor: pointer; }
+.liveries input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.liveries span {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  min-height: 48px;
+  border: 1px solid #484e5d;
+  background: #242833;
+  border-radius: 6px;
+  font-size: .72rem;
+}
+.liveries span::before {
+  content: '';
+  width: 13px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--livery);
+}
+.liveries input:checked + span { border-color: var(--livery); background: #343940; }
+.liveries input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 2px; }
+.control .form-error { color: #ffaaa6; }
+.tyre-guide { margin: 10px 0 12px; }
+.tyre-guide div {
+  display: grid;
+  grid-template-columns: 4.7rem 1fr;
+  align-items: baseline;
+  gap: 7px;
+  padding: 7px 0;
+  border-block-start: 1px solid var(--line);
+  font-size: .79rem;
+}
+.tyre-guide dt { font-weight: 750; color: var(--tyre); }
+.tyre-guide dd { margin: 0; color: var(--muted); }
+.race-guide { margin-bottom: 8px; border-block: 1px solid var(--line); font-size: .78rem; }
+.race-guide summary { min-height: 48px; padding: 14px 4px; cursor: pointer; }
+.race-guide summary:focus-visible { outline: 2px solid var(--gold); }
+.race-guide ul { margin: 0 0 10px; padding-left: 22px; color: var(--muted); line-height: 1.45; }
+.career-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 10px 0;
+}
+.career-stats div { padding: 8px; border: 1px solid var(--line); background: #151821; border-radius: 6px; }
+.career-stats dt { color: var(--muted); font: 700 .65rem/1.1 ui-monospace, monospace; letter-spacing: .08em; }
+.career-stats dd { margin: 5px 0 0; font: 800 1.15rem/1.1 ui-monospace, monospace; }
+.career-stats small { color: var(--muted); font-size: .62em; }
+.career-actions { margin-top: 7px; gap: 6px; }
+.career-actions button { min-width: 0; padding-inline: 3px; font-size: .76rem; }
+.drill-results { list-style: none; margin: 0; padding: 0; }
+.season-results { margin-bottom: 10px; }
+.drill-results li {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  font-size: .8rem;
+}
+.drill-results strong { color: var(--mint); font-family: ui-monospace, monospace; }

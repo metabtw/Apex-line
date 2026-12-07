@@ -1,10 +1,10 @@
 # Apex Line
 
-Mobile portrait motorsport career simulator. The browser prototype covers the garage, qualifying, and a full 60-lap race at the fictional Kızıl Vadi GP.
+Mobile portrait motorsport career simulator. Create a pilot, learn the controls, and work through three-race seasons from Karting to Apex 1. The prototype uses the fictional Kızıl Vadi GP for each race weekend.
 
-Requires Node 22+. Run `npm install`, then `npm start` and open <http://localhost:3000>. Use `npm test` to build the project and run the race-engine tests.
+Requires Node 22+. Run `npm install`, then `npm start` and open <http://localhost:3000>. Use `npm test` to build the project and run the race-engine, career, and save-migration tests.
 
-The Turkish interface supports touch and keyboard. Press Space or Enter for timing inputs. During DRS, hold Space or Enter and press an arrow key to simulate a swipe. Race state is saved in the current browser. Changing tabs pauses the race and resets any unfinished timing attempt so it can be replayed on return.
+The Turkish interface supports touch and keyboard. Press Space or Enter for timing inputs. During DRS, hold Space or Enter and press an arrow key to simulate a swipe. The pilot, career progress, best training reaction, and race state are saved in the current browser. Existing race saves are picked up after pilot creation and the introduction. Changing tabs pauses the race and resets any unfinished timing attempt so it can be replayed on return.
 
 See [engine design](docs/ENGINE.md) and the [game design document](https://chatgpt.com/space/page_f65590cb817481918edb8ea9497dc014).
 
