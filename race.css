@@ -444,3 +444,19 @@ h2 { font-size: 1.1rem; line-height: 1.15; letter-spacing: -.03em; }
 .media-choices { display: grid; gap: 6px; }
 .media-choices button { text-align: left; display: grid; gap: 4px; padding-block: 8px; }
 .media-choices small { font-size: .7rem; color: var(--muted); font-weight: 500; }
+
+.timing-input { touch-action: none; user-select: none; }
+.pilot-customization { margin-top: 9px; }
+.pilot-customization .number-field { margin-top: 0; }
+.reflex-score {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 0 12px;
+}
+.reflex-score strong { font: italic 850 clamp(2.75rem, 16vw, 4rem)/1 system-ui, sans-serif; }
+.reflex-score span { color: var(--mint); font: 800 1rem/1 ui-monospace, monospace; }
+.reflex-actions { display: grid; gap: 6px; }
+.reflex-actions .secondary:disabled { color: var(--muted); }
+.timing-details { margin: 8px 0 0; }

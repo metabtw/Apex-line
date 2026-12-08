@@ -16,9 +16,9 @@ export interface Pilot {
 
 export const leagues = [
   { name: 'Karting', target: 16 },
-  { name: 'Formula 4', target: 14 },
-  { name: 'Formula 3', target: 12 },
-  { name: 'Formula 2', target: 10 },
+  { name: 'Apex 4', target: 14 },
+  { name: 'Apex 3', target: 12 },
+  { name: 'Apex 2', target: 10 },
   { name: 'Apex 1', target: 8 },
 ] as const;
 

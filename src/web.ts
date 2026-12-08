@@ -10,6 +10,9 @@ import {
   prepare, rewardRace, sponsorFanTarget,
 } from './team.js';
 import type { MediaChoice, Preparation } from './team.js';
+import { measureReaction, reactionLimit, readPress } from './timing.js';
+import type { Press } from './timing.js';
+import { reflexCard } from './reflex-card.js';
 
 const tyreInfo = {
   soft: { name: 'Yumuşak', color: '#ff6e68', help: 'Kuru pistte en hızlı lastik. Çabuk aşınır.' },
@@ -38,7 +41,17 @@ const storage = {
   setItem: (key: string, value: string) => localStorage.setItem(key, value),
 };
 let { weekend, career, team, pilot, guideSeen } = loadGame(storage);
-let overlay: 'profile' | 'guide' | 'training' | 'team' | null = null;
+const reflexRoute = new URLSearchParams(location.search).has('refleks');
+let overlay: 'profile' | 'guide' | 'training' | 'team' | 'reflex' | null =
+  reflexRoute || (!pilot && weekend.stage === 'career') ? 'reflex' : null;
+interface ReflexResult {
+  time: number | null;
+  delay: number | null;
+  message: string;
+  card?: Blob;
+}
+let reflexResult: ReflexResult | null = null;
+let reflexFromTraining = false;
 let returnToGuide = false;
 const trainingAttempts = 3;
 let trainingResults: Array<number | null> = [];
@@ -57,7 +70,7 @@ function persist() {
 
 function updateHeader() {
   const showRace = !!pilot && guideSeen && !overlay && weekend.stage !== 'career';
-  element('series').textContent = showRace ? 'YARIŞ HAFTA SONU' : 'PİLOT KARİYERİ';
+  element('series').textContent = overlay === 'reflex' ? 'REFLEKS TESTİ' : showRace ? 'YARIŞ HAFTA SONU' : 'PİLOT KARİYERİ';
   element('telemetry').hidden = !showRace;
   element('weather').hidden = !showRace;
   element('race-progress').hidden = !showRace || !weekend.race;
@@ -160,10 +173,11 @@ function profileForm() {
         <label>Ad<input id="first-name" type="text" autocomplete="given-name" maxlength="32" required></label>
         <label>Soyad<input id="last-name" type="text" autocomplete="family-name" maxlength="32" required></label>
       </div>
+      <details class="race-guide pilot-customization" ${editing ? 'open' : ''}><summary>Numara ve renk</summary>
       <label class="number-field">Yarış numarası <input id="race-number" type="number" min="1" max="99" inputmode="numeric" required></label>
       <fieldset class="liveries"><legend>Pilot rengi</legend>${Object.entries(liveries).map(([key, livery]) =>
         `<label style="--livery:${livery.hex}"><input type="radio" name="livery" value="${key}"><span>${livery.name}</span></label>`
-      ).join('')}</fieldset>
+      ).join('')}</fieldset></details>
       <p class="form-error" id="form-error" role="alert" hidden></p>
       <button type="submit" class="primary" id="primary">${editing ? 'Kaydet' : 'Pilotumu oluştur'}</button>
       ${editing ? button('Vazgeç', 'back', 'secondary back') : ''}
@@ -204,23 +218,97 @@ function closeOverlay() {
   draw(true);
 }
 
+function openReflexTest() {
+  reflexFromTraining = overlay === 'training';
+  reflexResult = null;
+  overlay = 'reflex';
+  draw(true);
+}
+
+function leaveReflexTest() {
+  const url = new URL(location.href);
+  if (url.searchParams.has('refleks')) {
+    url.searchParams.delete('refleks');
+    history.replaceState(null, '', url);
+  }
+  stopMinigame();
+  overlay = reflexFromTraining ? 'training' : null;
+  draw(true);
+}
+
+function reflexTest() {
+  const result = reflexResult;
+  const score = result?.time ?? null;
+  const share = score !== null
+    ? '<button type="button" class="secondary" id="share-reflex" disabled>Sonuç kartını paylaş</button>'
+    : '';
+  panel('KALKIŞ ANTRENMANI', score !== null ? 'Tepki süren' : 'Işıklar sönünce dokun',
+    result?.message ?? 'Üç kırmızı ışık söndüğünde düğmeye dokun ve tepki süreni ölç.',
+    (score !== null ? `<div class="reflex-score"><strong>${score}</strong><span>ms</span></div>` : '') +
+    `<div class="reflex-actions">
+      ${button(result ? 'Tekrar dene' : 'Refleks testini başlat')}${share}
+      ${button(reflexFromTraining ? 'Antrenmana dön' : pilot ? 'Oyuna dön' : 'Pilot oluşturmaya geç', 'leave-reflex', 'secondary')}
+    </div>` +
+    (result?.delay != null ? `<details class="race-guide timing-details"><summary>Dokunuş ölçümü</summary>
+      <p>Tarayıcı işleme gecikmesi ${Math.round(result.delay)} ms. Tepki süresine eklenmedi. Ekran ve dokunmatik donanım gecikmesi cihazda ayrıca ölçülür.</p>
+    </details>` : ''));
+  onClick('primary', () => startLights('reflex'));
+  onClick('leave-reflex', leaveReflexTest);
+  if (result && score !== null) enableReflexShare(result, score);
+}
+
+function enableReflexShare(result: ReflexResult, score: number) {
+  const share = element<HTMLButtonElement>('share-reflex');
+  share.addEventListener('click', async () => {
+    if (!result.card) return;
+    const filename = `apex-line-${score}-ms.png`;
+    const file = new File([result.card], filename, { type: 'image/png' });
+    const data = { files: [file], title: 'Apex Line · Kalkış refleksi' };
+    if (typeof navigator.share === 'function' && navigator.canShare?.(data)) {
+      try {
+        await navigator.share(data);
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+      }
+    }
+    const href = URL.createObjectURL(result.card);
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(href), 2000);
+  });
+  if (result.card) {
+    share.disabled = false;
+    return;
+  }
+  void reflexCard(score, pilot).then(card => {
+    result.card = card;
+    if (share.isConnected) share.disabled = false;
+  }).catch(() => {
+    if (share.isConnected) share.textContent = 'Sonuç kartı hazırlanamadı';
+  });
+}
+
 function guide() {
   const tyreGuide = Object.values(tyreInfo).map(tyre =>
     `<div><dt style="--tyre:${tyre.color}">${tyre.name}</dt><dd>${tyre.help}</dd></div>`).join('');
   panel('ÖĞRETİCİ', 'İlk yarışa hazırlan',
     'Önce lastiğini seç. Sıralama turunda üç yeşil bölgeyi yakalayarak başlangıç sıranı belirle.',
     `<dl class="tyre-guide">${tyreGuide}</dl>
-    <p>Refleks antrenmanında kırmızı ışıkların sönmesini bekle ve dokun. Üç denemen var. Erken dokunursan bir sonraki denemeye geçersin.</p>
     <details class="race-guide"><summary>Yarışta kontrol ne zaman bana geçer?</summary>
       <ul><li>Virajda basılı tut, ibre yeşile gelince bırak.</li>
       <li>Düzlükte öndeki pilota yaklaşınca basılı tut ve yeşilde yana kaydır.</li>
-      <li>Hava değişirse ya da lastikler aşınırsa yeni lastik takabilir veya pistte kalabilirsin.</li></ul>
+      <li>Hava değişirse ya da lastikler aşınırsa yeni lastik takabilir veya pistte kalabilirsin.</li>
+      <li>Refleks antrenmanında ışıklar söndüğünde dokun. Üç denemendeki en iyi süre kalkış bonusunu belirler.</li></ul>
     </details>
-    ${button('Refleks antrenmanını dene')}
-    ${button(guideSeen ? 'Kariyere dön' : weekend.stage === 'race' ? 'Kayıtlı yarışa dön' : 'Rehberi tamamla',
-      'guide-done', 'secondary back')}`);
-  onClick('primary', openTraining);
-  onClick('guide-done', () => {
+    ${button(guideSeen ? 'Kariyere dön' : weekend.stage === 'race' ? 'Kayıtlı yarışa dön' : 'Kariyere geç')}
+    ${button('Refleks antrenmanını dene', 'guide-training', 'secondary back')}`);
+  onClick('guide-training', openTraining);
+  onClick('primary', () => {
     guideSeen = true;
     persist();
     closeOverlay();
@@ -246,8 +334,10 @@ function training() {
     `<ul class="drill-results">${attempts}</ul><p>${best}${bonus ? ` · Kalkışta +${bonus} ms tolerans` :
       ' · 500 ms veya altında tepkiyle kalkış bonusu kazan.'}</p>
     ${button(finished ? 'Tekrar antrenman yap' : trainingResults.length ? 'Sonraki deneme' : 'Antrenmana başla')}
+    ${button('Tek denemelik refleks testi', 'quick-reflex', 'secondary back')}
     ${button('Geri dön', 'leave-training', 'secondary back')}`);
-  onClick('primary', finished ? openTraining : () => startLights(true));
+  onClick('primary', finished ? openTraining : () => startLights('training'));
+  onClick('quick-reflex', openReflexTest);
   onClick('leave-training', () => {
     stopMinigame();
     overlay = returnToGuide ? 'guide' : null;
@@ -256,7 +346,7 @@ function training() {
 }
 
 function credits(value: number) {
-  return `${money.format(value)} ₺`;
+  return `${money.format(value)} kredi`;
 }
 
 function teamHome() {
@@ -283,7 +373,7 @@ function teamHome() {
       ${item('cornering', 'Viraj çalışması', `Seviye ${team.cornering}/3. Virajda yeşil bölgeyi genişletir.`)}
     </div>
     <details class="race-guide"><summary>İlişkiler ne işe yarıyor?</summary>
-      <ul><li>Mühendis güveni ${engineerDiscountAt} olunca fizyoterapi 300 ₺ yerine 240 ₺ olur.</li>
+      <ul><li>Mühendis güveni ${engineerDiscountAt} olunca fizyoterapi 300 yerine 240 kredi olur.</li>
       <li>Taraftar desteği ${sponsorFanTarget} veya üzerindeyse ilk 10’da bitirince sponsor primi alırsın.</li></ul>
     </details>
     ${button(weekend.stage === 'garage' ? 'Garaja dön' : 'Kariyere dön')}`);
@@ -405,6 +495,7 @@ function interview() {
 
 function renderControl() {
   const race = weekend.race;
+  if (overlay === 'reflex') return reflexTest();
   if (!pilot || overlay === 'profile') return profileForm();
   if (overlay === 'training') return training();
   if (!guideSeen || overlay === 'guide') return guide();
@@ -452,7 +543,7 @@ function renderControl() {
   } else if (race.pending === 'start') {
     panel('KALKIŞ', 'Kalkışa hazır ol', 'Beş kırmızı ışık söndüğünde dokun. Erken kalkış 5 saniye ceza getirir.',
       button('Kalkış ışıklarını başlat'));
-    onClick('primary', () => startLights(false));
+    onClick('primary', () => startLights('race'));
   } else if (race.pending === 'apex') {
     panel('VİRAJ', 'Virajı içten al', 'Viraja girerken basılı tut. İbre yeşil bölgeye gelince bırak.',
       button('Viraja gir'));
@@ -562,12 +653,32 @@ function moveMarker(marker: HTMLElement, elapsed: number, duration: number) {
   marker.style.left = `calc(${100 * clamp01(elapsed / duration)}% - ${3 * clamp01(elapsed / duration)}px)`;
 }
 
-function timingButton(label: string, action: () => void) {
+function eventPress(event: Event) {
+  return readPress(event.timeStamp, performance.now(), performance.timeOrigin);
+}
+
+function timingButton(label: string, action: (press: Press) => void) {
   const input = element<HTMLButtonElement>('primary');
+  let pointerPress: Press | undefined;
+  let keyboardPress: Press | undefined;
   input.textContent = label;
-  input.addEventListener('click', action);
+  input.classList.add('timing-input');
+  input.addEventListener('pointerdown', event => {
+    if (event.isPrimary && event.button === 0) pointerPress = eventPress(event);
+  });
+  input.addEventListener('pointercancel', () => { pointerPress = undefined; });
+  input.addEventListener('blur', () => { keyboardPress = undefined; });
   input.addEventListener('keydown', event => {
-    if (event.repeat && (event.key === ' ' || event.key === 'Enter')) event.preventDefault();
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    if (event.repeat) event.preventDefault();
+    else keyboardPress = eventPress(event);
+  });
+  // Score the press timestamp, then change screens only after native activation.
+  input.addEventListener('click', event => {
+    const press = event.detail > 0 ? pointerPress : keyboardPress;
+    pointerPress = undefined;
+    keyboardPress = undefined;
+    action(press ?? eventPress(event));
   });
   input.focus({ preventScroll: true });
 }
@@ -582,10 +693,10 @@ function qualifying() {
     meter(duration, targets, 480) + button('Dokun'));
   const marker = element('marker');
   const begin = performance.now();
-  timingButton('Dokun', () => {
-    const elapsed = performance.now() - begin;
+  timingButton('Dokun', press => {
+    const elapsed = press.at - begin;
     const sector = elapsed < 3750 ? 0 : elapsed < 6600 ? 1 : 2;
-    if (attempted.has(sector) || elapsed >= duration) return;
+    if (attempted.has(sector) || elapsed < 0 || elapsed >= duration) return;
     attempted.add(sector);
     scores[sector] = accuracy(elapsed, targets[sector]!, 700);
     element('control-description').textContent = `${sector + 1}. bölüm: %${Math.round(scores[sector]! * 100)} isabet`;
@@ -605,13 +716,16 @@ function qualifying() {
   });
 }
 
-function startLights(practice: boolean) {
+function startLights(mode: 'race' | 'training' | 'reflex') {
   minigame = true;
+  const practice = mode !== 'race';
   const count = practice ? 3 : 5;
   const countdown = practice ? 1100 : 2100;
   const lightOut = countdown + 350 + Math.random() * 1500;
   const label = practice ? 'Dokun' : 'Kalkış yap';
-  panel(practice ? `DENEME ${trainingResults.length + 1} / ${trainingAttempts}` : 'KALKIŞ',
+  const kicker = mode === 'training' ? `DENEME ${trainingResults.length + 1} / ${trainingAttempts}` :
+    mode === 'reflex' ? 'REFLEKS TESTİ' : 'KALKIŞ';
+  panel(kicker,
     'Işıklar sönünce dokun', 'Kırmızı ışıkları bekle.',
     `<div class="lights" aria-hidden="true">${'<i></i>'.repeat(count)}</div>` +
     button(label) + (practice ? button('Denemeyi iptal et', 'cancel-drill', 'secondary back') : ''));
@@ -624,8 +738,17 @@ function startLights(practice: boolean) {
   const begin = performance.now();
   let greenAt: number | undefined;
 
-  const finish = (reaction: number | null, early = false) => {
+  const finish = (reaction: number | null, early = false, delay: number | null = null) => {
     if (!minigame || document.hidden) return;
+    if (mode === 'reflex') {
+      const time = reaction === null ? null : Math.round(reaction);
+      reflexResult = { time, delay, message: early ? 'Erken dokundun. Işıkların sönmesini bekle.' :
+        time === null ? 'Süre doldu. Tekrar deneyebilirsin.' : 'Işıklar söndükten sonraki tepkin.' };
+      stopMinigame();
+      announce(time === null ? reflexResult.message : `Tepkin ${time} ms.`);
+      draw(true);
+      return;
+    }
     if (practice) {
       const milliseconds = reaction === null ? null : Math.round(reaction);
       trainingResults.push(milliseconds);
@@ -648,13 +771,9 @@ function startLights(practice: boolean) {
     finishMinigame({ score, falseStart: early }, message);
   };
 
-  timingButton(label, () => {
-    if (greenAt === undefined) {
-      finish(null, true);
-      return;
-    }
-    const reaction = performance.now() - greenAt;
-    finish(reaction > 1700 ? null : Math.max(0, reaction));
+  timingButton(label, press => {
+    const reaction = measureReaction(greenAt, press.at);
+    finish(reaction.milliseconds, reaction.early, press.delay);
   });
   animate(now => {
     const elapsed = now - begin;
@@ -662,12 +781,12 @@ function startLights(practice: boolean) {
       light.classList.toggle('on', elapsed >= index * (countdown / count) && elapsed < lightOut);
     }
     if (elapsed >= lightOut && greenAt === undefined) {
-      greenAt = now;
       caption.textContent = 'ŞİMDİ DOKUN';
       caption.classList.add('go');
+      greenAt = performance.now();
       announce('Işıklar söndü.');
     }
-    if (greenAt !== undefined && now - greenAt >= 1700) finish(null);
+    if (greenAt !== undefined && now - greenAt >= reactionLimit) finish(null);
   });
 }
 
@@ -718,8 +837,8 @@ function holdChallenge(
       if (elapsed >= duration) complete(elapsed, false);
     });
   };
-  const release = (swiped: boolean) => {
-    if (begin !== undefined) complete(performance.now() - begin, swiped);
+  const release = (event: Event, swiped: boolean) => {
+    if (begin !== undefined) complete(Math.max(0, eventPress(event).at - begin), swiped);
   };
   input.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0 || begin !== undefined) return;
@@ -732,10 +851,10 @@ function holdChallenge(
     if (kind !== 'drs' || pointer !== event.pointerId) return;
     const delta = event.clientX - downX;
     scene.style.setProperty('--car-x', delta < 0 ? '36%' : '60%');
-    if (Math.abs(delta) >= 28) release(true);
+    if (Math.abs(delta) >= 28) release(event, true);
   });
   input.addEventListener('pointerup', event => {
-    if (pointer === event.pointerId) release(kind === 'drs' && Math.abs(event.clientX - downX) >= 28);
+    if (pointer === event.pointerId) release(event, kind === 'drs' && Math.abs(event.clientX - downX) >= 28);
   });
   input.addEventListener('pointercancel', event => {
     if (pointer !== event.pointerId) return;
@@ -745,7 +864,7 @@ function holdChallenge(
   input.addEventListener('keydown', event => {
     if (kind === 'drs' && keyboardKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault();
-      release(true);
+      release(event, true);
     }
     if (event.key !== ' ' && event.key !== 'Enter') return;
     event.preventDefault();
@@ -756,7 +875,7 @@ function holdChallenge(
   input.addEventListener('keyup', event => {
     if (event.key !== keyboardKey) return;
     event.preventDefault();
-    release(false);
+    release(event, false);
   });
   input.focus({ preventScroll: true });
 }
@@ -771,10 +890,10 @@ function pitStop(tyre: Tyre) {
     meter(duration, beats, 110) + button('Lastiği değiştir'));
   const marker = element('marker');
   const begin = performance.now();
-  timingButton('Lastiği değiştir', () => {
-    const elapsed = performance.now() - begin;
+  timingButton('Lastiği değiştir', press => {
+    const elapsed = press.at - begin;
     const index = Math.min(3, Math.max(0, Math.round(elapsed / 650) - 1));
-    if (attempted.has(index) || elapsed >= duration) return;
+    if (attempted.has(index) || elapsed < 0 || elapsed >= duration) return;
     attempted.add(index);
     scores[index] = accuracy(elapsed, beats[index]!, 280);
     element('control-description').textContent = `${attempted.size} / 4 dokunuş`;
@@ -799,13 +918,14 @@ document.addEventListener('visibilitychange', () => {
 
 window.addEventListener('storage', event => {
   if (event.key !== saveKey) return;
+  ({ weekend, career, team, pilot, guideSeen } = loadGame(storage));
+  if (overlay === 'reflex') return;
   paused = true;
   window.clearTimeout(lapTimer);
   stopMinigame();
   overlay = null;
   pitTyre = null;
   report = '';
-  ({ weekend, career, team, pilot, guideSeen } = loadGame(storage));
   draw();
 });
 
