@@ -13,6 +13,7 @@ import type { MediaChoice, Preparation } from './team.js';
 import { measureReaction, reactionLimit, readPress } from './timing.js';
 import type { Press } from './timing.js';
 import { reflexCard } from './reflex-card.js';
+import { TrackView } from './track-view.js';
 
 const tyreInfo = {
   soft: { name: 'Yumuşak', color: '#ff6e68', help: 'Kuru pistte en hızlı lastik. Çabuk aşınır.' },
@@ -36,6 +37,8 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 
 const control = element('control');
 const announcement = element('announcement');
+const lapIntervalMs = 750;
+const track = new TrackView(element<HTMLCanvasElement>('track-canvas'), lapIntervalMs);
 const storage = {
   getItem: (key: string) => localStorage.getItem(key),
   setItem: (key: string, value: string) => localStorage.setItem(key, value),
@@ -115,6 +118,22 @@ function updateTelemetry() {
   if (playerRow && pilot) playerRow.textContent = `${pilot.firstName} ${pilot.lastName}`;
 }
 
+function updateTrack() {
+  const race = track.available && pilot && guideSeen && !overlay && weekend.stage === 'race'
+    ? weekend.race : null;
+  const active = race?.phase === 'racing' && !paused && !document.hidden;
+  element('track-display').hidden = !race;
+  element('track-camera').hidden = !race;
+  element('circuit').classList.toggle('track-live', !!race);
+  if (race) {
+    const status = race.phase === 'start' ? 'BAŞLANGIÇ DİZİLİMİ' :
+      race.phase === 'finished' ? 'FİNİŞ' :
+      race.phase === 'event' ? 'MÜDAHALE · YARIŞ DURDU' : active ? 'YARIŞ SÜRÜYOR' : 'DURAKLATILDI';
+    if (element('track-status').textContent !== status) element('track-status').textContent = status;
+  }
+  track.update(race, active, pilot ? liveries[pilot.livery].hex : '#ff504b', pilot?.number ?? 0);
+}
+
 function button(label: string, id = 'primary', css = 'primary') {
   return `<button type="button" class="${css}" id="${id}">${label}</button>`;
 }
@@ -156,6 +175,7 @@ function draw(focus = false) {
   updateHeader();
   updateTelemetry();
   renderControl();
+  updateTrack();
   if (focus) focusControl();
 }
 
@@ -594,12 +614,14 @@ function scheduleLap() {
     if (weekend.race.phase !== 'racing') {
       paused = true;
       renderControl();
+      updateTrack();
       announce(control.querySelector('h2')?.textContent ?? '');
       if (document.activeElement === document.body) focusControl();
       return;
     }
+    updateTrack();
     scheduleLap();
-  }, 750);
+  }, lapIntervalMs);
 }
 
 function commitAction(action: Action, message: string) {
@@ -927,6 +949,11 @@ window.addEventListener('storage', event => {
   pitTyre = null;
   report = '';
   draw();
+});
+
+onClick('track-camera', () => {
+  track.toggleCamera();
+  element('track-camera').setAttribute('aria-pressed', String(track.isFollowing));
 });
 
 draw();

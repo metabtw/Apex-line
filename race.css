@@ -460,3 +460,48 @@ h2 { font-size: 1.1rem; line-height: 1.15; letter-spacing: -.03em; }
 .reflex-actions { display: grid; gap: 6px; }
 .reflex-actions .secondary:disabled { color: var(--muted); }
 .timing-details { margin: 8px 0 0; }
+
+.circuit-footer { display: contents; }
+.circuit.track-live {
+  min-height: 0;
+  background: #1a1c24;
+}
+.circuit.track-live .circuit-heading { padding: 9px 12px 8px; padding-right: 91px; }
+.circuit.track-live h1 { font-size: clamp(1.35rem, 6vw, 1.92rem); }
+.circuit.track-live .weather { position: absolute; top: 13px; right: 10px; margin: 0; }
+.track-display {
+  position: relative;
+  overflow: hidden;
+  border-block: 1px solid #68616b;
+  background: #38272e;
+}
+.track-display canvas { display: block; width: 100%; aspect-ratio: 780 / 420; }
+.track-status {
+  position: absolute;
+  bottom: 7px;
+  left: 8px;
+  max-width: calc(100% - 16px);
+  border: 1px solid #fff3;
+  border-radius: 4px;
+  background: #11131adf;
+  color: #f4eee2;
+  padding: 4px 6px;
+  font: 700 .63rem/1.15 ui-monospace, monospace;
+  letter-spacing: .06em;
+}
+.circuit.track-live .circuit-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 5px 9px 0;
+}
+.circuit.track-live .pilot-tag { align-self: center; margin: 0; min-width: 0; max-width: 100%; }
+.track-camera {
+  width: auto;
+  flex: none;
+  padding-inline: 7px;
+  font-size: .73rem;
+}
+.track-camera[aria-pressed="true"] { border-color: var(--mint); color: var(--mint); }
+.circuit.track-live .race-progress { padding: 3px 10px 8px; }

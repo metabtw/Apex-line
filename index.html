@@ -20,7 +20,14 @@
         <h1 id="circuit-title">KIZIL VADİ <span>GP</span></h1>
       </div>
       <span class="weather" id="weather">Kuru pist</span>
-      <div class="pilot-tag" id="pilot-tag" hidden><b id="pilot-number"></b><span id="pilot-name"></span></div>
+      <div class="track-display" id="track-display" hidden>
+        <canvas id="track-canvas" aria-hidden="true"></canvas>
+        <span class="track-status" id="track-status"></span>
+      </div>
+      <div class="circuit-footer">
+        <div class="pilot-tag" id="pilot-tag" hidden><b id="pilot-number"></b><span id="pilot-name"></span></div>
+        <button type="button" id="track-camera" class="track-camera secondary" aria-pressed="false" hidden>Pilotu takip et</button>
+      </div>
       <div class="race-progress" id="race-progress" hidden>
         <div><span>TUR</span> <strong id="lap">00</strong><span> / 60</span></div>
         <progress id="progress" aria-label="Tamamlanan turlar" max="60" value="0"></progress>
