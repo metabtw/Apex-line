@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { newCareer, recordFinish } from '../dist/career.js';
 import { loadGame, saveGame, saveKey } from '../dist/game-save.js';
 import { createRace, save } from '../dist/race.js';
+import { pressImpact } from '../dist/press.js';
 import {
-  answerMedia, buyLivery, corneringWindow, newTeam, ownsLivery, payoutTotal, preparationOffer, prepare, rewardRace,
+  answerPress, buyLivery, corneringWindow, interviewComplete, newTeam, ownsLivery,
+  payoutTotal, preparationOffer, prepare, rewardRace,
 } from '../dist/team.js';
 
 const pilot = { firstName: 'Ada', lastName: 'Işık', number: 27, livery: 'blue' };
@@ -18,17 +20,34 @@ function finishedRace() {
   return { ...createRace(42, 10, 'medium'), lap: 60, phase: 'finished', pending: null };
 }
 
-test('race reward applies earned bonuses, team trust and post-race recovery', () => {
+test('race results affect the owner, team and fans, with real changes recorded on the payout', () => {
   const starter = newTeam();
   const { team, payout } = rewardRace({ ...starter, fans: 60 }, 0, 3, 79);
-  assert.deepEqual(payout, { prize: 1820, teamBonus: 300, sponsor: 250, media: null });
-  assert.deepEqual(team, { balance: 1200 + payoutTotal(payout), trust: 54, fans: 63, fitness: 91, cornering: 0, ownedLiveries: [] });
+  assert.deepEqual(payout, {
+    prize: 1820, teamBonus: 300, sponsor: 250, ownerBonus: 0,
+    raceImpact: { owner: 8, trust: 6, fans: 8 }, media: null, interview: [],
+  });
+  assert.deepEqual(team, { balance: 1200 + payoutTotal(payout), owner: 58, trust: 56, fans: 68, fitness: 91, cornering: 0, ownedLiveries: [] });
   const missed = rewardRace(starter, 0, 20, 40);
   assert.equal(missed.payout.teamBonus, 0);
   assert.equal(missed.payout.sponsor, 0);
-  assert.equal(missed.team.trust, 48);
+  assert.deepEqual(missed.payout.raceImpact, { owner: -5, trust: -3, fans: -4 });
+  assert.equal(missed.team.owner, 45);
+  assert.equal(missed.team.trust, 47);
+  assert.equal(missed.team.fans, 46);
   assert.equal(missed.team.fitness, 60);
   assert.equal(rewardRace(starter, 0, 1, 79).payout.sponsor, 0);
+});
+
+test('owner confidence unlocks a future race bonus and high ratings report only gains within the cap', () => {
+  const first = rewardRace({ ...newTeam(), owner: 69, fans: 99 }, 0, 2, 80);
+  assert.equal(first.payout.ownerBonus, 0);
+  assert.equal(first.team.owner, 77);
+  assert.equal(first.payout.raceImpact.fans, 1);
+  const next = rewardRace(first.team, 0, 10, 80);
+  assert.equal(next.payout.ownerBonus, 200);
+  assert.equal(next.team.balance, first.team.balance + payoutTotal(next.payout));
+  assert.equal(rewardRace(next.team, 0, 20, 80).payout.ownerBonus, 0);
 });
 
 test('preparation charges the budget only when useful and affordable', () => {
@@ -48,7 +67,7 @@ test('preparation charges the budget only when useful and affordable', () => {
   assert.equal(prepare(maxed, 'cornering'), maxed);
 });
 
-test('media answer is stored with the payout and cannot affect ratings twice', () => {
+test('three press rounds apply distinct effects and each answer survives reload without repeating', () => {
   const { team, payout } = rewardRace(newTeam(), 0, 10, 79);
   const career = recordFinish(newCareer(), 10);
   const weekend = { stage: 'media', seed: 42, tyre: 'medium', race: finishedRace(), counted: true, payout };
@@ -58,19 +77,47 @@ test('media answer is stored with the payout and cannot affect ratings twice', (
   assert.equal(pending.weekend.stage, 'media');
   assert.deepEqual(pending.team, team);
 
-  const answered = answerMedia(pending.team, pending.weekend.payout, 'driver');
+  const answered = answerPress(pending.team, pending.weekend.payout, 0, 1, true);
   assert.equal(answered.team.fans, 60);
-  assert.equal(answered.team.trust, 49);
+  assert.equal(answered.team.trust, 50);
+  assert.equal(answered.team.owner, 58);
+  assert.deepEqual(answered.payout.interview[0].impact, { owner: 4, trust: -4, fans: 7 });
   saveGame(storage, {
     ...pending,
     team: answered.team,
-    weekend: { ...pending.weekend, stage: 'race', payout: answered.payout },
+    weekend: { ...pending.weekend, payout: answered.payout },
   });
   const saved = loadGame(storage);
   assert.equal(saved.team.balance, team.balance);
-  assert.equal(saved.weekend.payout.media, 'driver');
-  assert.deepEqual(answerMedia(saved.team, saved.weekend.payout, 'team'), answered);
+  assert.equal(saved.weekend.stage, 'media');
+  assert.equal(saved.weekend.payout.interview.length, 1);
+  assert.deepEqual(answerPress(saved.team, saved.weekend.payout, 0, 0, false), answered);
+  const second = answerPress(saved.team, saved.weekend.payout, 1, 0, false);
+  const third = answerPress(second.team, second.payout, 2, 2, false);
+  assert.ok(interviewComplete(third.payout));
+  assert.deepEqual(pressImpact(third.payout.interview), { owner: 3, trust: 1, fans: 12 });
+  assert.deepEqual(answerPress(third.team, third.payout, 3, 0, true), third);
   assert.equal(saved.career.results.length, 1);
+});
+
+test('old press results are settled and old pending interviews start with three unanswered rounds', () => {
+  const { owner, ...team } = newTeam();
+  const base = {
+    version: 3, pilot, career: recordFinish(newCareer(), 10), guideSeen: true, team,
+    weekend: { stage: 'race', seed: 42, tyre: 'medium', race: save(finishedRace()), counted: true,
+      payout: { prize: 1000, teamBonus: 300, sponsor: 0, media: 'team' } },
+  };
+  const done = loadGame(storageWith([saveKey, JSON.stringify(base)]));
+  assert.ok(interviewComplete(done.weekend.payout));
+  assert.equal(done.weekend.payout.raceImpact, null);
+  assert.equal(done.team.owner, 50);
+  assert.equal(done.team.balance, team.balance);
+  base.weekend.stage = 'media';
+  base.weekend.payout.media = null;
+  const pending = loadGame(storageWith([saveKey, JSON.stringify(base)]));
+  assert.equal(pending.weekend.stage, 'media');
+  assert.equal(interviewComplete(pending.weekend.payout), false);
+  assert.deepEqual(pending.weekend.payout.interview, []);
 });
 
 test('v2 career migrates with its race result and avoids historical payouts', () => {

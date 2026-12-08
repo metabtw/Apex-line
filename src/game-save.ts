@@ -2,7 +2,7 @@ import { newCareer, parseCareer, parsePilot } from './career.js';
 import type { Career, Pilot } from './career.js';
 import { restore, save } from './race.js';
 import type { Race, Tyre } from './race.js';
-import { newTeam, ownsLivery, parsePayout, parseTeam } from './team.js';
+import { interviewComplete, newTeam, ownsLivery, parsePayout, parseTeam } from './team.js';
 import type { Payout, Team } from './team.js';
 
 export type Stage = 'career' | 'garage' | 'qualifying' | 'race' | 'media';
@@ -55,7 +55,7 @@ function parseWeekend(value: unknown): Weekend {
   const payout = parsePayout(rawPayout);
   if ((rawPayout != null && !payout) ||
     (payout && (race?.phase !== 'finished' || counted !== true)) ||
-    (stage === 'media' && (!payout || payout.media !== null))) throw new Error('Invalid payout state');
+    (stage === 'media' && (!payout || interviewComplete(payout)))) throw new Error('Invalid payout state');
   return { stage, seed, tyre, race, counted: counted === true, payout };
 }
 

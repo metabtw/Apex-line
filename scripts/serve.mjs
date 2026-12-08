@@ -15,7 +15,9 @@ const files = new Map([
   ['/track-view.js', ['track-view.js', 'text/javascript; charset=utf-8']],
   ['/overtake.js', ['overtake.js', 'text/javascript; charset=utf-8']],
   ['/cockpit-view.js', ['cockpit-view.js', 'text/javascript; charset=utf-8']],
+  ['/press.js', ['press.js', 'text/javascript; charset=utf-8']],
   ['/assets/kizil-vadi.webp', ['assets/kizil-vadi.webp', 'image/webp']],
+  ['/assets/basin-odasi.webp', ['assets/basin-odasi.webp', 'image/webp']],
 ]);
 
 const port = Number(process.env.PORT ?? 3000);

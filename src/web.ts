@@ -7,10 +7,11 @@ import { loadGame, newWeekend, saveGame, saveKey } from './game-save.js';
 import { createRace, position, resolve, standings, step } from './race.js';
 import type { Action, Race, Tyre } from './race.js';
 import {
-  answerMedia, corneringWindow, engineerDiscountAt, mediaChoices, payoutTotal, preparationOffer,
-  prepare, rewardRace, sponsorFanTarget, buyLivery, ownsLivery,
+  answerPress, corneringWindow, engineerDiscountAt, interviewComplete, ownerBonusAt, payoutTotal,
+  preparationOffer, prepare, relationships, rewardRace, sponsorFanTarget, buyLivery, ownsLivery,
 } from './team.js';
-import type { MediaChoice, Preparation } from './team.js';
+import type { Preparation, Relationship, RelationshipImpact } from './team.js';
+import { pressImpact, pressQuestions } from './press.js';
 import { measureReaction, reactionLimit, readPress } from './timing.js';
 import type { Press } from './timing.js';
 import { reflexCard } from './reflex-card.js';
@@ -91,12 +92,22 @@ function persist() {
 }
 
 function updateHeader() {
-  const showRace = !!pilot && guideSeen && !overlay && weekend.stage !== 'career';
-  element('series').textContent = overlay === 'reflex' ? 'REFLEKS TESTİ' : showRace ? 'YARIŞ HAFTA SONU' : 'PİLOT KARİYERİ';
+  const showWeekend = !!pilot && guideSeen && !overlay && weekend.stage !== 'career';
+  const pressRoom = showWeekend && weekend.stage === 'media';
+  const showRace = showWeekend && !pressRoom;
+  element('series').textContent = overlay === 'reflex' ? 'REFLEKS TESTİ' : pressRoom ? 'YARIŞ SONRASI' :
+    showRace ? 'YARIŞ HAFTA SONU' : 'PİLOT KARİYERİ';
   element('telemetry').hidden = !showRace;
   element('weather').hidden = !showRace;
   element('race-progress').hidden = !showRace || !weekend.race;
-  element('circuit').classList.toggle('compact', !showRace && (!pilot || !guideSeen || !!overlay));
+  element('press-title').hidden = !pressRoom;
+  element('press-on-air').hidden = !pressRoom || !minigame;
+  element('circuit-title').hidden = pressRoom;
+  element('circuit-kicker').textContent = pressRoom && weekend.race ? `FİNİŞ · P${position(weekend.race)}` : 'YARIŞ PİSTİ';
+  const scene = element('circuit');
+  scene.setAttribute('aria-labelledby', pressRoom ? 'press-title' : 'circuit-title');
+  scene.classList.toggle('press-live', pressRoom);
+  scene.classList.toggle('compact', !showRace && (!pilot || !guideSeen || !!overlay));
   element('pilot-tag').hidden = !pilot;
   if (pilot) {
     element('pilot-name').textContent = `${pilot.firstName} ${pilot.lastName}`;
@@ -403,6 +414,29 @@ function credits(value: number) {
   return `${money.format(value)} kredi`;
 }
 
+const relationshipKeys = Object.keys(relationships) as Relationship[];
+
+function relationshipCards() {
+  return `<dl class="relationship-cards">${relationshipKeys.map(key =>
+    `<div><dt id="relation-${key}">${relationships[key]}</dt>
+      <dd><strong>${team[key]}</strong><small> / 100</small>
+      <meter min="0" max="100" value="${team[key]}" aria-labelledby="relation-${key}"></meter></dd>
+    </div>`).join('')}</dl>`;
+}
+
+function impactLabels(effect: RelationshipImpact) {
+  return relationshipKeys.map(key => {
+    const value = effect[key];
+    const kind = value > 0 ? 'gain' : value < 0 ? 'loss' : 'even';
+    const sign = value > 0 ? '+' : '';
+    return `<span class="${kind}">${relationships[key]} ${sign}${value}</span>`;
+  }).join('');
+}
+
+function impactRow(label: string, effect: RelationshipImpact) {
+  return `<div class="impact-row"><strong>${label}</strong><div class="impact-labels">${impactLabels(effect)}</div></div>`;
+}
+
 function teamHome() {
   const recovery = preparationOffer(team, 'recovery');
   const cornering = preparationOffer(team, 'cornering');
@@ -417,17 +451,15 @@ function teamHome() {
     </div>`;
   };
   panel('TAKIM', 'Takım ve bütçe', 'Yarışlardan kazandığın oyun parasını bir sonraki yarışa hazırlanmak için kullan.',
-    `<dl class="career-stats team-stats">
-      <div><dt>BÜTÇE</dt><dd id="team-balance">${credits(team.balance)}</dd></div>
-      <div><dt>MÜHENDİS GÜVENİ</dt><dd>${team.trust}<small> / 100</small></dd></div>
-      <div><dt>TARAFTAR DESTEĞİ</dt><dd>${team.fans}<small> / 100</small></dd></div>
-    </dl>
+    `<div class="team-budget"><span>Bütçe</span><strong id="team-balance">${credits(team.balance)}</strong></div>
+    ${relationshipCards()}
     <div class="team-preparation">
       ${item('recovery', 'Fizyoterapi', `Kondisyon %${team.fitness}. Seans kondisyonu en fazla 20 puan artırır.`)}
       ${item('cornering', 'Viraj çalışması', `Seviye ${team.cornering}/3. Virajda yeşil bölgeyi genişletir.`)}
     </div>
     <details class="race-guide"><summary>İlişkiler ne işe yarıyor?</summary>
-      <ul><li>Mühendis güveni ${engineerDiscountAt} olunca fizyoterapi 300 yerine 240 kredi olur.</li>
+      <ul><li>Patron güveni ${ownerBonusAt} veya üzerindeyse takım hedefini tutturunca patron primi alırsın.</li>
+      <li>Takım güveni ${engineerDiscountAt} olunca fizyoterapi 300 yerine 240 kredi olur.</li>
       <li>Taraftar desteği ${sponsorFanTarget} veya üzerindeyse ilk 10’da bitirince sponsor primi alırsın.</li></ul>
     </details>
     ${button(weekend.stage === 'garage' ? 'Garaja dön' : 'Kariyere dön')}`);
@@ -543,12 +575,18 @@ function renderFinish(race: Race) {
     <div><dt>Yarış ödülü</dt><dd>${credits(payout.prize)}</dd></div>
     ${payout.teamBonus ? `<div><dt>Takım hedefi primi</dt><dd>${credits(payout.teamBonus)}</dd></div>` : ''}
     ${payout.sponsor ? `<div><dt>Sponsor primi</dt><dd>${credits(payout.sponsor)}</dd></div>` : ''}
+    ${payout.ownerBonus ? `<div><dt>Patron primi</dt><dd>${credits(payout.ownerBonus)}</dd></div>` : ''}
     <div><dt>Bütçeye eklenen</dt><dd id="payout-total">${credits(payoutTotal(payout))}</dd></div>
     </dl>` : '';
-  const mediaDone = payout?.media ? `<p>Basın görüşmesi tamamlandı. Mühendis güveni ${team.trust}/100, taraftar desteği ${team.fans}/100.</p>` : '';
-  const needsInterview = !!payout && payout.media === null;
+  const raceImpact = payout?.raceImpact ? impactRow('Yarış sonucu', payout.raceImpact) : '';
+  const pressDone = payout && interviewComplete(payout);
+  const mediaImpact = pressDone && payout.interview.length > 0
+    ? impactRow(`Basın görüşmesi · ${payout.interview.filter(answer => answer.onCue).length}/${pressQuestions.length} net cevap`,
+      pressImpact(payout.interview)) : '';
+  const needsInterview = !!payout && !pressDone;
   panel('FİNİŞ', `Yarışı ${rank}. bitirdin`, description,
-    prize + mediaDone + button(needsInterview ? 'Basın görüşmesine geç' : 'Kariyere dön'));
+    prize + raceImpact + mediaImpact + (payout ? relationshipCards() : '') +
+    button(needsInterview ? 'Basın görüşmesine geç' : 'Kariyere dön'));
   onClick('primary', () => {
     if (needsInterview) weekend.stage = 'media';
     else {
@@ -562,24 +600,66 @@ function renderFinish(race: Race) {
 
 function interview() {
   const payout = weekend.payout;
-  if (!payout || payout.media !== null) return;
-  const signed = (value: number) => value > 0 ? `+${value}` : String(value);
-  panel('BASIN', 'Yarışı nasıl değerlendirirsin?', 'Cevabın mühendisle ilişkini ve taraftar desteğini etkiler.',
-    `<div class="media-choices">${Object.entries(mediaChoices).map(([choice, effect]) =>
+  if (!payout || interviewComplete(payout)) return;
+  const index = payout.interview.length;
+  const question = pressQuestions[index]!;
+  const lastAnswer = payout.interview.at(-1);
+  const race = weekend.race!;
+  const rank = position(race);
+  const { target } = seasonSummary(career);
+  const finishContext = rank <= 3 ? 'Podyumdan geldin.' :
+    rank <= target ? 'Takım hedefini tutturdun.' : `Takım senden ilk ${target} içinde bitirmeni bekliyordu.`;
+  panel(`SORU ${index + 1}/${pressQuestions.length}`, question.prompt,
+    lastAnswer ? (lastAnswer.onCue ? 'Önceki yanıt zamanlama bonusu kazandı.' : 'Sıradaki yanıtı seç.') :
+      `${finishContext} Cevabın patronu, takımı ve taraftarı etkileyecek.`,
+    relationshipCards() + (lastAnswer ? impactRow('Son cevabın etkisi', lastAnswer.impact) : '') +
+    `<div class="media-choices">${question.options.map(({ quote, effect }, choice) =>
       `<button class="secondary" type="button" id="media-${choice}">
-      <strong>${effect.label}</strong><small>Mühendis ${signed(effect.trust)} · Taraftar ${signed(effect.fans)}</small>
+      <strong>${quote}</strong><small class="impact-labels">${impactLabels(effect)}</small>
       </button>`).join('')}</div>`);
-  for (const choice of Object.keys(mediaChoices) as MediaChoice[]) {
-    onClick(`media-${choice}`, () => {
-      const updated = answerMedia(team, payout, choice);
-      team = updated.team;
-      weekend.payout = updated.payout;
-      weekend.stage = 'race';
-      persist();
-      draw(true);
-      announce('Basın yanıtı kaydedildi.');
-    });
+  for (const [choice] of question.options.entries()) {
+    onClick(`media-${choice}`, () => startPressDelivery(index, choice));
   }
+}
+
+function startPressDelivery(question: number, option: number) {
+  const answer = pressQuestions[question]!.options[option]!;
+  const duration = 2900;
+  const target = [1550, 1700, 1450][question]!;
+  const windowSize = 310;
+  minigame = true;
+  updateHeader();
+  panel(`SORU ${question + 1}/${pressQuestions.length}`, 'Mikrofon sende',
+    'İbre yeşildeyken konuş. Zamanlama tutarsa olumlu etkiler birer puan artar.',
+    `<blockquote class="press-quote">“${answer.quote}”</blockquote>` +
+    meter(duration, [target], windowSize) + button('Mikrofona konuş') +
+    button('Normal yanıtla', 'press-normal', 'secondary back'));
+  const cursor = element('marker');
+  const begin = performance.now();
+
+  const finish = (onCue: boolean) => {
+    const payout = weekend.payout;
+    if (!minigame || document.hidden || weekend.stage !== 'media' || !payout) return;
+    const updated = answerPress(team, payout, question, option, onCue);
+    stopMinigame();
+    team = updated.team;
+    weekend.payout = updated.payout;
+    const done = interviewComplete(updated.payout);
+    if (done) weekend.stage = 'race';
+    persist();
+    draw(true);
+    announce(done ? 'Basın görüşmesi tamamlandı.' : 'Basın yanıtı kaydedildi.');
+  };
+  timingButton('Mikrofona konuş', press => {
+    const elapsed = press.at - begin;
+    finish(Math.abs(elapsed - target) <= windowSize);
+  });
+  onClick('press-normal', () => finish(false));
+  animate(now => {
+    const elapsed = now - begin;
+    moveMarker(cursor, elapsed, duration);
+    if (elapsed >= duration) finish(false);
+  });
 }
 
 function renderControl() {
