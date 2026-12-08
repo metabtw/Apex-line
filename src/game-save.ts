@@ -2,7 +2,7 @@ import { newCareer, parseCareer, parsePilot } from './career.js';
 import type { Career, Pilot } from './career.js';
 import { restore, save } from './race.js';
 import type { Race, Tyre } from './race.js';
-import { newTeam, parsePayout, parseTeam } from './team.js';
+import { newTeam, ownsLivery, parsePayout, parseTeam } from './team.js';
 import type { Payout, Team } from './team.js';
 
 export type Stage = 'career' | 'garage' | 'qualifying' | 'race' | 'media';
@@ -64,10 +64,11 @@ function readCareerSave(storage: Pick<Storage, 'getItem'>, key: string, version:
     const raw = storage.getItem(key);
     if (!raw) return null;
     const data = JSON.parse(raw);
-    const pilot = parsePilot(data?.pilot);
+    let pilot = parsePilot(data?.pilot);
     const career = parseCareer(data?.career);
     const team = version === 3 ? parseTeam(data?.team) : newTeam();
     if (data?.version !== version || !pilot || !career || !team || typeof data.guideSeen !== 'boolean') return null;
+    if (!ownsLivery(team, pilot.livery)) pilot = { ...pilot, livery: 'red' };
     return { pilot, career, team, guideSeen: data.guideSeen, weekend: parseWeekend(data.weekend) };
   } catch {
     return null;

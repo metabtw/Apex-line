@@ -13,6 +13,8 @@ const files = new Map([
   ['/reflex-card.js', ['reflex-card.js', 'text/javascript; charset=utf-8']],
   ['/track-motion.js', ['track-motion.js', 'text/javascript; charset=utf-8']],
   ['/track-view.js', ['track-view.js', 'text/javascript; charset=utf-8']],
+  ['/overtake.js', ['overtake.js', 'text/javascript; charset=utf-8']],
+  ['/cockpit-view.js', ['cockpit-view.js', 'text/javascript; charset=utf-8']],
   ['/assets/kizil-vadi.webp', ['assets/kizil-vadi.webp', 'image/webp']],
 ]);
 

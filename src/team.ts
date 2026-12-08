@@ -1,4 +1,5 @@
-import { leagues } from './career.js';
+import { leagues, shopLiveries, starterLiveries } from './career.js';
+import type { Livery, ShopLivery } from './career.js';
 
 export interface Team {
   balance: number;
@@ -6,6 +7,7 @@ export interface Team {
   fans: number;
   fitness: number;
   cornering: number;
+  ownedLiveries: ShopLivery[];
 }
 
 export const mediaChoices = {
@@ -29,7 +31,21 @@ export const sponsorFanTarget = 60;
 export const engineerDiscountAt = 70;
 
 export function newTeam(): Team {
-  return { balance: 1200, trust: 50, fans: 50, fitness: 100, cornering: 0 };
+  return { balance: 1200, trust: 50, fans: 50, fitness: 100, cornering: 0, ownedLiveries: [] };
+}
+
+function isShopLivery(value: unknown): value is ShopLivery {
+  return typeof value === 'string' && Object.hasOwn(shopLiveries, value);
+}
+
+export function ownsLivery(team: Team, livery: Livery) {
+  return Object.hasOwn(starterLiveries, livery) || (isShopLivery(livery) && team.ownedLiveries.includes(livery));
+}
+
+export function buyLivery(team: Team, livery: ShopLivery) {
+  const { cost } = shopLiveries[livery];
+  if (ownsLivery(team, livery) || team.balance < cost) return team;
+  return { ...team, balance: team.balance - cost, ownedLiveries: [...team.ownedLiveries, livery] };
 }
 
 function clampRating(value: number) {
@@ -99,10 +115,11 @@ function validInteger(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER
 
 export function parseTeam(value: unknown): Team | null {
   if (!value || typeof value !== 'object') return null;
-  const { balance, trust, fans, fitness, cornering } = value as Partial<Team>;
+  const { balance, trust, fans, fitness, cornering, ownedLiveries = [] } = value as Partial<Team>;
   if (!validInteger(balance, 0) || !validInteger(trust, 0, 100) || !validInteger(fans, 0, 100) ||
-    !validInteger(fitness, 60, 100) || !validInteger(cornering, 0, maxCornering)) return null;
-  return { balance, trust, fans, fitness, cornering };
+    !validInteger(fitness, 60, 100) || !validInteger(cornering, 0, maxCornering) ||
+    !Array.isArray(ownedLiveries) || !ownedLiveries.every(isShopLivery)) return null;
+  return { balance, trust, fans, fitness, cornering, ownedLiveries: [...new Set(ownedLiveries)] };
 }
 
 export function parsePayout(value: unknown): Payout | null {

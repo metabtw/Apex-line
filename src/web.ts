@@ -1,19 +1,23 @@
 import {
   launchBonus, leagues, liveries, nextSeason, parsePilot, pointsFor,
-  racesPerSeason, recordFinish, recordReaction, seasonSummary,
+  racesPerSeason, recordFinish, recordReaction, seasonSummary, shopLiveries,
 } from './career.js';
+import type { Livery, ShopLivery } from './career.js';
 import { loadGame, newWeekend, saveGame, saveKey } from './game-save.js';
-import { createRace, resolve, standings, step } from './race.js';
+import { createRace, position, resolve, standings, step } from './race.js';
 import type { Action, Race, Tyre } from './race.js';
 import {
   answerMedia, corneringWindow, engineerDiscountAt, mediaChoices, payoutTotal, preparationOffer,
-  prepare, rewardRace, sponsorFanTarget,
+  prepare, rewardRace, sponsorFanTarget, buyLivery, ownsLivery,
 } from './team.js';
 import type { MediaChoice, Preparation } from './team.js';
 import { measureReaction, reactionLimit, readPress } from './timing.js';
 import type { Press } from './timing.js';
 import { reflexCard } from './reflex-card.js';
-import { TrackView } from './track-view.js';
+import { rivalColor, TrackView } from './track-view.js';
+import { CockpitView } from './cockpit-view.js';
+import { laneNames, shiftLane, swipeDirection, trafficOpenings, waveDurationMs } from './overtake.js';
+import type { Direction, Lane } from './overtake.js';
 
 const tyreInfo = {
   soft: { name: 'Yumuşak', color: '#ff6e68', help: 'Kuru pistte en hızlı lastik. Çabuk aşınır.' },
@@ -39,13 +43,16 @@ const control = element('control');
 const announcement = element('announcement');
 const lapIntervalMs = 750;
 const track = new TrackView(element<HTMLCanvasElement>('track-canvas'), lapIntervalMs);
+const cockpit = new CockpitView(element<HTMLCanvasElement>('cockpit-canvas'));
+const trackDisplay = element('track-display');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const storage = {
   getItem: (key: string) => localStorage.getItem(key),
   setItem: (key: string, value: string) => localStorage.setItem(key, value),
 };
 let { weekend, career, team, pilot, guideSeen } = loadGame(storage);
 const reflexRoute = new URLSearchParams(location.search).has('refleks');
-let overlay: 'profile' | 'guide' | 'training' | 'team' | 'reflex' | null =
+let overlay: 'profile' | 'guide' | 'training' | 'team' | 'reflex' | 'shop' | null =
   reflexRoute || (!pilot && weekend.stage === 'career') ? 'reflex' : null;
 interface ReflexResult {
   time: number | null;
@@ -66,6 +73,18 @@ let minigame = false;
 let pitTyre: Tyre | null = null;
 let report = '';
 const money = new Intl.NumberFormat('tr-TR');
+interface Attack {
+  race: Race;
+  openings: readonly Lane[];
+  rivals: readonly [string, string];
+  begin: number;
+  wave: number;
+  hits: number;
+  lane: Lane;
+  camera: number;
+}
+let attack: Attack | null = null;
+let steeringPointer: { id: number; x: number; y: number } | null = null;
 
 function persist() {
   saveGame(storage, { weekend, career, team, pilot, guideSeen });
@@ -119,19 +138,33 @@ function updateTelemetry() {
 }
 
 function updateTrack() {
-  const race = track.available && pilot && guideSeen && !overlay && weekend.stage === 'race'
+  const race = pilot && guideSeen && !overlay && weekend.stage === 'race'
     ? weekend.race : null;
+  const chasing = race?.pending === 'pass' || race?.pending === 'drs';
+  const visible = !!race && (track.available || chasing);
   const active = race?.phase === 'racing' && !paused && !document.hidden;
-  element('track-display').hidden = !race;
-  element('track-camera').hidden = !race;
-  element('circuit').classList.toggle('track-live', !!race);
-  if (race) {
+  trackDisplay.hidden = !visible;
+  trackDisplay.classList.toggle('cockpit-active', chasing);
+  element('track-canvas').hidden = chasing;
+  element('cockpit-canvas').hidden = !chasing;
+  element('cockpit-hud').hidden = !chasing;
+  element('track-camera').hidden = !visible || chasing;
+  element('circuit').classList.toggle('track-live', visible);
+  if (race && chasing) {
+    const opening = trafficOpenings(race.seed, race.lap)[0]!;
+    updateCockpitHud(0, opening, 'GEÇİŞ FIRSATI');
+    cockpit.paint({ opening, camera: 0, approach: 0.25, travel: 0, wet: race.wet, color: activeColor(), rivals: attackRivals(race) });
+  } else if (race) {
     const status = race.phase === 'start' ? 'BAŞLANGIÇ DİZİLİMİ' :
       race.phase === 'finished' ? 'FİNİŞ' :
       race.phase === 'event' ? 'MÜDAHALE · YARIŞ DURDU' : active ? 'YARIŞ SÜRÜYOR' : 'DURAKLATILDI';
     if (element('track-status').textContent !== status) element('track-status').textContent = status;
   }
-  track.update(race, active, pilot ? liveries[pilot.livery].hex : '#ff504b', pilot?.number ?? 0);
+  track.update(chasing ? null : race, active, activeColor(), pilot?.number ?? 0);
+}
+
+function activeColor() {
+  return pilot ? liveries[pilot.livery].hex : '#ff504b';
 }
 
 function button(label: string, id = 'primary', css = 'primary') {
@@ -195,7 +228,8 @@ function profileForm() {
       </div>
       <details class="race-guide pilot-customization" ${editing ? 'open' : ''}><summary>Numara ve renk</summary>
       <label class="number-field">Yarış numarası <input id="race-number" type="number" min="1" max="99" inputmode="numeric" required></label>
-      <fieldset class="liveries"><legend>Pilot rengi</legend>${Object.entries(liveries).map(([key, livery]) =>
+      <fieldset class="liveries"><legend>Pilot rengi</legend>${Object.entries(liveries)
+    .filter(([key]) => ownsLivery(team, key as Livery)).map(([key, livery]) =>
         `<label style="--livery:${livery.hex}"><input type="radio" name="livery" value="${key}"><span>${livery.name}</span></label>`
       ).join('')}</fieldset></details>
       <p class="form-error" id="form-error" role="alert" hidden></p>
@@ -321,7 +355,7 @@ function guide() {
     `<dl class="tyre-guide">${tyreGuide}</dl>
     <details class="race-guide"><summary>Yarışta kontrol ne zaman bana geçer?</summary>
       <ul><li>Virajda basılı tut, ibre yeşile gelince bırak.</li>
-      <li>Düzlükte öndeki pilota yaklaşınca basılı tut ve yeşilde yana kaydır.</li>
+      <li>Düzlükte kokpite geç. Görseli sağa veya sola kaydırarak araçlar arasındaki boş şeride gir.</li>
       <li>Hava değişirse ya da lastikler aşınırsa yeni lastik takabilir veya pistte kalabilirsin.</li>
       <li>Refleks antrenmanında ışıklar söndüğünde dokun. Üç denemendeki en iyi süre kalkış bonusunu belirler.</li></ul>
     </details>
@@ -420,6 +454,36 @@ function openTeam() {
   draw(true);
 }
 
+function shopHome() {
+  const items = Object.entries(shopLiveries) as Array<[ShopLivery, (typeof shopLiveries)[ShopLivery]]>;
+  panel('ARAÇ RENKLERİ', 'Mağaza', `Bütçe ${credits(team.balance)}. Seçtiğin renk aracında, kokpitte ve pilot kartında görünür.`,
+    `<div class="shop-list">${items.map(([key, livery]) => {
+      const owned = ownsLivery(team, key);
+      const equipped = pilot?.livery === key;
+      const affordable = team.balance >= livery.cost;
+      const action = equipped ? 'Kuşanıldı' : owned ? 'Kuşan' : affordable ? 'Satın al ve kuşan' : 'Kredi yetersiz';
+      return `<article class="shop-item">
+        <span class="shop-swatch" style="--paint:${livery.hex}" aria-hidden="true"></span>
+        <div><h3>${livery.name}</h3><p>${owned ? 'Koleksiyonunda' : credits(livery.cost)}</p></div>
+        <button id="paint-${key}" class="secondary" type="button" aria-label="${livery.name}, ${action}"
+          ${equipped || (!owned && !affordable) ? 'disabled' : ''}>${action}</button>
+      </article>`;
+    }).join('')}</div>${button('Kariyere dön')}`);
+  onClick('primary', closeOverlay);
+  for (const [key, livery] of items) {
+    onClick(`paint-${key}`, () => {
+      if (!pilot || pilot.livery === key) return;
+      const previous = team;
+      team = buyLivery(team, key);
+      if (!ownsLivery(team, key)) return;
+      pilot = { ...pilot, livery: key };
+      persist();
+      draw(true);
+      announce(team === previous ? `${livery.name} kuşanıldı.` : `${livery.name} alındı. ${credits(livery.cost)} harcandı.`);
+    });
+  }
+}
+
 function careerHome() {
   const league = leagues[career.league]!;
   const summary = seasonSummary(career);
@@ -440,9 +504,10 @@ function careerHome() {
       ${career.results.map((rank, index) =>
         `<li><span>${index + 1}. yarış</span><strong>P${rank} · ${pointsFor(rank)} puan</strong></li>`).join('')}</ul>` : ''}
     ${button(summary.complete ? 'Yeni sezona geç' : 'Garaja git')}
-    <div class="action-row career-actions">
+    <div class="career-nav">
       ${button('Antrenman', 'training', 'secondary')}
       ${button('Takım', 'team', 'secondary')}
+      ${button('Mağaza', 'shop', 'secondary')}
       ${button('Pilotum', 'profile', 'secondary')}
       ${button('Rehber', 'guide', 'secondary')}
     </div>`);
@@ -454,6 +519,10 @@ function careerHome() {
   });
   onClick('training', openTraining);
   onClick('team', openTeam);
+  onClick('shop', () => {
+    overlay = 'shop';
+    draw(true);
+  });
   onClick('profile', () => {
     overlay = 'profile';
     draw(true);
@@ -520,6 +589,7 @@ function renderControl() {
   if (overlay === 'training') return training();
   if (!guideSeen || overlay === 'guide') return guide();
   if (overlay === 'team') return teamHome();
+  if (overlay === 'shop') return shopHome();
   if (weekend.stage === 'career') return careerHome();
   if (weekend.stage === 'media') return interview();
   if (weekend.stage === 'garage') {
@@ -568,10 +638,11 @@ function renderControl() {
     panel('VİRAJ', 'Virajı içten al', 'Viraja girerken basılı tut. İbre yeşil bölgeye gelince bırak.',
       button('Viraja gir'));
     onClick('primary', apex);
-  } else if (race.pending === 'drs') {
-    panel('GEÇİŞ', 'Öndeki pilotu geç', 'Düzlükte hızlanmak için basılı tut. İbre yeşile gelince sağa veya sola kaydır.',
-      button('Atağa hazırlan'));
-    onClick('primary', drs);
+  } else if (race.pending === 'pass' || race.pending === 'drs') {
+    panel('PİLOT GÖZÜ', 'Öndeki boşluğu yakala', 'Görseli sağa veya sola kaydır. Araçlar yaklaşmadan boş şeride geç.',
+      button('Geçişe başla') + button('Simülasyona dön', 'skip-pass', 'secondary back'));
+    onClick('primary', () => startAttack(race));
+    onClick('skip-pass', () => commitAction({ score: 0, skip: true }, 'Geçiş fırsatını pas geçtin.'));
   } else if (race.pending === 'pit') {
     const tyre = pitTyre ?? (race.wet ? 'wet' : 'medium');
     const mismatch = race.wet !== (race.drivers[0]!.tyre === 'wet');
@@ -624,20 +695,22 @@ function scheduleLap() {
   }, lapIntervalMs);
 }
 
-function commitAction(action: Action, message: string) {
+function commitAction(action: Action, message: string | ((race: Race) => string)) {
   if (!weekend.race?.pending) return;
   weekend.race = resolve(weekend.race, action);
   pitTyre = null;
-  report = message;
+  report = typeof message === 'string' ? message : message(weekend.race);
   paused = false;
   persist();
-  announce(message);
+  announce(report);
   draw(true);
   scheduleLap();
 }
 
 function stopMinigame() {
   minigame = false;
+  attack = null;
+  steeringPointer = null;
   if (frame !== undefined) cancelAnimationFrame(frame);
   frame = undefined;
 }
@@ -812,71 +885,131 @@ function startLights(mode: 'race' | 'training' | 'reflex') {
   });
 }
 
-function apex() {
-  const { targetWidth, tolerance } = corneringWindow(team);
-  holdChallenge('apex', 1700, 1120, targetWidth, 'Viraja basılı gir', 'İbre yeşil bölgedeyken bırak.',
-    elapsed => {
-      const score = accuracy(elapsed, 1120, tolerance);
-      finishMinigame({ score }, score < 0.35 ? 'Virajda lastiklerin kilitlendi ve aşındı.' :
-        'Virajı tamamladın.');
-    });
+function attackRivals(race: Race): readonly [string, string] {
+  const order = standings(race);
+  const player = order.findIndex(driver => driver.id === 0);
+  return [rivalColor(order[player - 1]?.id ?? 1), rivalColor(order[player - 2]?.id ?? 2)];
 }
 
-function drs() {
-  holdChallenge('drs', 2100, 1480, 320, 'Hızlan ve kaydır',
-    'Yeşildeyken sağa veya sola kaydır. Klavyede basılı tutarken ok tuşunu kullan.',
-    (elapsed, swiped) => {
-      const score = swiped ? accuracy(elapsed, 1480, 650) : 0;
-      finishMinigame({ score }, score > 0.3 ? 'Hızlandın, öndeki pilotla fark kapandı.' : 'Geçiş fırsatı kaçtı.');
-    });
+function updateCockpitHud(lane: Lane, opening: Lane, progress: string) {
+  const entries = [
+    ['cockpit-lane', `${laneNames[lane]} şerittesin`],
+    ['cockpit-opening', `${laneNames[opening]} şerit boş`],
+    ['track-status', progress],
+  ] as const;
+  for (const [id, text] of entries) {
+    const node = element(id);
+    if (node.textContent !== text) node.textContent = text;
+  }
 }
 
-function holdChallenge(
-  kind: 'apex' | 'drs', duration: number, target: number, windowSize: number,
-  title: string, description: string, complete: (elapsed: number, swiped: boolean) => void,
-) {
+function startAttack(race: Race) {
+  if (attack) return;
+  const state: Attack = {
+    race, openings: trafficOpenings(race.seed, race.lap), rivals: attackRivals(race),
+    begin: performance.now(), wave: 0, hits: 0, lane: 0, camera: 0,
+  };
+  attack = state;
   minigame = true;
-  const ring = kind === 'apex' ? '<i class="apex-ring"></i>' : '';
-  panel('MÜDAHALE', title, description,
-    `<div class="scene ${kind}" id="scene" aria-hidden="true">${ring}</div>` +
-    meter(duration, [target], windowSize) + button('Basılı tut', 'primary', 'primary holding'));
+  panel('PİLOT GÖZÜ', 'Üç boşluk yakala', 'Görseli kaydır, düğmelere dokun veya ok tuşlarıyla şerit değiştir.',
+    `<div class="action-row steering">
+      ${button('← Sol', 'steer-left', 'secondary')}${button('Sağ →', 'steer-right', 'secondary')}
+    </div>${button('Geçişi bırak', 'attack-leave', 'secondary back')}`);
+  onClick('steer-left', () => steer(-1));
+  onClick('steer-right', () => steer(1));
+  onClick('attack-leave', () => {
+    stopMinigame();
+    commitAction({ score: 0, skip: true }, 'Geçişi bıraktın.');
+  });
+  element('steer-left').focus({ preventScroll: true });
+  paintAttack(state, 0);
+  animate(now => {
+    const elapsed = Math.max(0, now - state.begin);
+    if (advanceAttack(state, elapsed)) paintAttack(state, elapsed);
+  });
+}
+
+function advanceAttack(state: Attack, elapsed: number) {
+  const rounds = state.openings.length;
+  while (state.wave < rounds && elapsed >= (state.wave + 1) * waveDurationMs) {
+    if (state.lane === state.openings[state.wave]) state.hits++;
+    state.wave++;
+  }
+  if (state.wave < rounds) return true;
+
+  const before = position(state.race);
+  stopMinigame();
+  commitAction({ score: state.hits / rounds }, result => {
+    const places = before - position(result);
+    const outcome = places > 0 ? `${places} sıra kazandın.` :
+      state.hits > 0 ? 'Öndeki pilotla farkı azalttın.' : 'Geçiş fırsatını kaçırdın.';
+    return `${state.hits}/${rounds} boşluk · ${outcome}`;
+  });
+  return false;
+}
+
+function paintAttack(state: Attack, elapsed: number) {
+  const opening = state.openings[state.wave]!;
+  const motion = !reducedMotion.matches;
+  state.camera = motion ? state.camera + (state.lane - state.camera) * 0.24 : state.lane;
+  cockpit.paint({
+    opening, camera: state.camera, travel: motion ? elapsed / 680 : 0, wet: state.race.wet,
+    approach: motion ? clamp01(elapsed / waveDurationMs - state.wave) : 0.45,
+    color: activeColor(), rivals: state.rivals,
+  });
+  updateCockpitHud(state.lane, opening, `GEÇİŞ ${state.wave + 1}/${state.openings.length}`);
+}
+
+function steer(direction: Direction) {
+  const state = attack;
+  if (!state || document.hidden) return;
+  const elapsed = performance.now() - state.begin;
+  if (!advanceAttack(state, elapsed)) return;
+  state.lane = shiftLane(state.lane, direction);
+  paintAttack(state, elapsed);
+}
+
+function apex() {
+  minigame = true;
+  const duration = 1700;
+  const target = 1120;
+  const { targetWidth, tolerance } = corneringWindow(team);
+  panel('MÜDAHALE', 'Viraja basılı gir', 'İbre yeşil bölgedeyken bırak.',
+    '<div class="scene apex" id="scene" aria-hidden="true"><i class="apex-ring"></i></div>' +
+    meter(duration, [target], targetWidth) + button('Basılı tut', 'primary', 'primary holding'));
   const input = element<HTMLButtonElement>('primary');
   const marker = element('marker');
   const scene = element('scene');
   let begin: number | undefined;
   let pointer: number | undefined;
-  let downX = 0;
   let keyboardKey: string | undefined;
 
   const hold = () => {
     if (begin !== undefined) return;
     begin = performance.now();
-    input.textContent = kind === 'apex' ? 'Yeşilde bırak' : 'Yeşilde kaydır';
+    input.textContent = 'Yeşilde bırak';
     animate(now => {
       const elapsed = now - begin!;
       moveMarker(marker, elapsed, duration);
       scene.style.setProperty('--ring-scale', String(1.8 - clamp01(elapsed / duration)));
-      if (elapsed >= duration) complete(elapsed, false);
+      if (elapsed >= duration) complete(elapsed);
     });
   };
-  const release = (event: Event, swiped: boolean) => {
-    if (begin !== undefined) complete(Math.max(0, eventPress(event).at - begin), swiped);
+  const complete = (elapsed: number) => {
+    const score = accuracy(elapsed, target, tolerance);
+    finishMinigame({ score }, score < 0.35 ? 'Virajda lastiklerin kilitlendi ve aşındı.' : 'Virajı tamamladın.');
+  };
+  const release = (event: Event) => {
+    if (begin !== undefined) complete(Math.max(0, eventPress(event).at - begin));
   };
   input.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0 || begin !== undefined) return;
     pointer = event.pointerId;
-    downX = event.clientX;
     input.setPointerCapture(pointer);
     hold();
   });
-  input.addEventListener('pointermove', event => {
-    if (kind !== 'drs' || pointer !== event.pointerId) return;
-    const delta = event.clientX - downX;
-    scene.style.setProperty('--car-x', delta < 0 ? '36%' : '60%');
-    if (Math.abs(delta) >= 28) release(event, true);
-  });
   input.addEventListener('pointerup', event => {
-    if (pointer === event.pointerId) release(event, kind === 'drs' && Math.abs(event.clientX - downX) >= 28);
+    if (pointer === event.pointerId) release(event);
   });
   input.addEventListener('pointercancel', event => {
     if (pointer !== event.pointerId) return;
@@ -884,10 +1017,6 @@ function holdChallenge(
     draw(true);
   });
   input.addEventListener('keydown', event => {
-    if (kind === 'drs' && keyboardKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
-      event.preventDefault();
-      release(event, true);
-    }
     if (event.key !== ' ' && event.key !== 'Enter') return;
     event.preventDefault();
     if (event.repeat || begin !== undefined) return;
@@ -897,7 +1026,7 @@ function holdChallenge(
   input.addEventListener('keyup', event => {
     if (event.key !== keyboardKey) return;
     event.preventDefault();
-    release(event, false);
+    release(event);
   });
   input.focus({ preventScroll: true });
 }
@@ -954,6 +1083,24 @@ window.addEventListener('storage', event => {
 onClick('track-camera', () => {
   track.toggleCamera();
   element('track-camera').setAttribute('aria-pressed', String(track.isFollowing));
+});
+
+trackDisplay.addEventListener('pointerdown', event => {
+  if (!attack || !event.isPrimary || event.button !== 0) return;
+  steeringPointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  trackDisplay.setPointerCapture(event.pointerId);
+});
+trackDisplay.addEventListener('pointerup', event => {
+  if (steeringPointer?.id !== event.pointerId) return;
+  const direction = swipeDirection(event.clientX - steeringPointer.x, event.clientY - steeringPointer.y);
+  steeringPointer = null;
+  if (direction) steer(direction);
+});
+trackDisplay.addEventListener('pointercancel', () => { steeringPointer = null; });
+control.addEventListener('keydown', event => {
+  if (!attack || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+  event.preventDefault();
+  if (!event.repeat) steer(event.key === 'ArrowLeft' ? -1 : 1);
 });
 
 draw();

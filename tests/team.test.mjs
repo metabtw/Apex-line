@@ -4,7 +4,7 @@ import { newCareer, recordFinish } from '../dist/career.js';
 import { loadGame, saveGame, saveKey } from '../dist/game-save.js';
 import { createRace, save } from '../dist/race.js';
 import {
-  answerMedia, corneringWindow, newTeam, payoutTotal, preparationOffer, prepare, rewardRace,
+  answerMedia, buyLivery, corneringWindow, newTeam, ownsLivery, payoutTotal, preparationOffer, prepare, rewardRace,
 } from '../dist/team.js';
 
 const pilot = { firstName: 'Ada', lastName: 'Işık', number: 27, livery: 'blue' };
@@ -22,7 +22,7 @@ test('race reward applies earned bonuses, team trust and post-race recovery', ()
   const starter = newTeam();
   const { team, payout } = rewardRace({ ...starter, fans: 60 }, 0, 3, 79);
   assert.deepEqual(payout, { prize: 1820, teamBonus: 300, sponsor: 250, media: null });
-  assert.deepEqual(team, { balance: 1200 + payoutTotal(payout), trust: 54, fans: 63, fitness: 91, cornering: 0 });
+  assert.deepEqual(team, { balance: 1200 + payoutTotal(payout), trust: 54, fans: 63, fitness: 91, cornering: 0, ownedLiveries: [] });
   const missed = rewardRace(starter, 0, 20, 40);
   assert.equal(missed.payout.teamBonus, 0);
   assert.equal(missed.payout.sponsor, 0);
@@ -90,4 +90,29 @@ test('v2 career migrates with its race result and avoids historical payouts', ()
   saveGame(storage, migrated);
   assert.equal(JSON.parse(storage.getItem(saveKey)).version, 3);
   assert.deepEqual(loadGame(storage), migrated);
+});
+
+test('shop only debits a new purchase and preserves the selected paint on reload', () => {
+  const initial = newTeam();
+  assert.ok(ownsLivery(initial, 'blue'));
+  assert.equal(buyLivery(initial, 'violet'), initial);
+  const bought = buyLivery(initial, 'copper');
+  assert.equal(bought.balance, 550);
+  assert.ok(ownsLivery(bought, 'copper'));
+  assert.equal(buyLivery(bought, 'copper'), bought);
+  const storage = storageWith();
+  const initialSave = loadGame(storage);
+  const withPaint = { ...initialSave, pilot: { ...pilot, livery: 'copper' }, team: bought };
+  saveGame(storage, withPaint);
+  assert.deepEqual(loadGame(storage), withPaint);
+});
+
+test('v3 saves without a collection keep their existing budget and equipped starter paint', () => {
+  const { ownedLiveries, ...oldTeam } = { ...newTeam(), balance: 4321 };
+  const career = { version: 3, pilot, career: newCareer(), guideSeen: true, team: oldTeam,
+    weekend: { stage: 'career', seed: 42, tyre: 'medium', race: null, counted: false } };
+  const migrated = loadGame(storageWith([saveKey, JSON.stringify(career)]));
+  assert.equal(migrated.pilot.livery, 'blue');
+  assert.equal(migrated.team.balance, 4321);
+  assert.deepEqual(migrated.team.ownedLiveries, []);
 });

@@ -229,13 +229,6 @@ h2 { font-size: 1.1rem; line-height: 1.15; letter-spacing: -.03em; }
   border-bottom: 0;
   box-shadow: 0 -2px 0 var(--accent), 2px 0 var(--accent);
 }
-.scene.drs::before {
-  content: '';
-  position: absolute;
-  inset: 0 10%;
-  background: repeating-linear-gradient(90deg, #3e4553 0 2px, #242a34 2px 34%);
-  clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%);
-}
 .scene::after {
   content: '';
   position: absolute;
@@ -505,3 +498,56 @@ h2 { font-size: 1.1rem; line-height: 1.15; letter-spacing: -.03em; }
 }
 .track-camera[aria-pressed="true"] { border-color: var(--mint); color: var(--mint); }
 .circuit.track-live .race-progress { padding: 3px 10px 8px; }
+
+.career-nav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 7px;
+}
+.career-nav button { min-width: 0; font-size: .8rem; padding-inline: 3px; }
+.shop-list { margin: 0 0 9px; }
+.shop-item {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) minmax(92px, 34%);
+  align-items: center;
+  gap: 7px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.shop-swatch {
+  height: 34px;
+  border: 1px solid #ebebee45;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #141620 0 38%, var(--paint) 40% 62%, #262936 64% 100%);
+}
+.shop-item h3 { margin: 0; font-size: .85rem; }
+.shop-item p { margin: 2px 0 0; }
+.shop-item button { padding-inline: 3px; font-size: .72rem; }
+.shop-item button:disabled { color: var(--muted); }
+.cockpit-active { touch-action: none; user-select: none; }
+.cockpit-hud {
+  position: absolute;
+  top: 7px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  pointer-events: none;
+}
+.cockpit-hud span {
+  width: max-content;
+  padding: 5px 7px;
+  border: 1px solid #ffffff3d;
+  border-radius: 4px;
+  background: #121621e8;
+  color: #eef4f7;
+  font: 700 .64rem/1 ui-monospace, monospace;
+}
+#cockpit-opening { color: var(--mint); }
+.steering button {
+  background: #293141;
+  border-color: #596a82;
+  font-size: 1rem;
+}

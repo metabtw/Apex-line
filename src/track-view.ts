@@ -5,6 +5,7 @@ import {
 import type { Placement } from './track-motion.js';
 
 const rivalColors = ['#80c9ff', '#ffd56c', '#65dab6', '#eb815e', '#e3e5e9', '#a491ee', '#6f9e56'];
+export const rivalColor = (id: number) => rivalColors[id % rivalColors.length]!;
 
 function traceTrack(context: CanvasRenderingContext2D, offset = 0, from = 0, to = 1) {
   const steps = Math.ceil((to - from) * trackPoints.length);
@@ -312,7 +313,7 @@ export class TrackView {
     context.translate(-left, -top);
     context.drawImage(this.backdrop(race.wet), 0, 0, trackWidth, trackHeight);
     for (const car of cars) {
-      if (car.id !== 0) drawSingleSeater(context, car.x, car.y, car.angle, rivalColors[car.id % rivalColors.length]!, false);
+      if (car.id !== 0) drawSingleSeater(context, car.x, car.y, car.angle, rivalColor(car.id), false);
     }
     drawSingleSeater(context, player.x, player.y, player.angle, this.playerColor, true);
 

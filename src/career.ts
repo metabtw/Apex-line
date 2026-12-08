@@ -1,11 +1,19 @@
-export const liveries = {
+export const starterLiveries = {
   red: { name: 'Kırmızı', hex: '#ff504b' },
   blue: { name: 'Mavi', hex: '#81c8ff' },
   green: { name: 'Yeşil', hex: '#70d9a0' },
   gold: { name: 'Altın', hex: '#f1c453' },
 } as const;
 
+export const shopLiveries = {
+  copper: { name: 'Bakır Şimşek', hex: '#f89156', cost: 650 },
+  frost: { name: 'Buz Beyazı', hex: '#ebf6fb', cost: 950 },
+  violet: { name: 'Mor Alacakaranlık', hex: '#be9aff', cost: 1300 },
+} as const;
+
+export const liveries = { ...starterLiveries, ...shopLiveries };
 export type Livery = keyof typeof liveries;
+export type ShopLivery = keyof typeof shopLiveries;
 
 export interface Pilot {
   firstName: string;
